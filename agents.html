@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>协议探测 · Agent</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="tb-brand"><span class="brand-dot"></span>协议探测<span class="ver">search-probe</span></div>
+  <nav class="tb-tabs">
+    <a class="tab" href="ui.html#probe">探测</a>
+    <a class="tab" href="ui.html#ref">协议</a>
+    <a class="tab active" href="agents.html">Agent</a>
+  </nav>
+  <div class="tb-right">
+    <span class="status"><i></i>只读参考</span>
+  </div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <h1>Agent 参考</h1>
+    <p>客户端只是“谁在用哪种官方协议”的举例，不是探测维度。能不能用服务端搜索，默认看它把哪种协议的托管搜索工具原样发给哪个端点——也就是结果表哪一行。少数自带搜索工具的客户端单列在特殊适配。</p>
+  </div>
+
+  <!-- 01 -->
+  <section class="sec" id="default">
+    <div class="sec-head"><span class="sec-num">01</span><h2>默认规则</h2></div>
+    <p class="sec-sub">一个客户端能不能用服务端搜索，默认等价于——它把哪种协议的托管搜索工具原样发给通过的端点，就看结果表哪一行。账号与额度是端点属性，探测结果说了算。</p>
+    <div class="table-wrap">
+      <table class="dtable">
+        <thead><tr><th>客户端</th><th>发哪种协议 / 工具</th><th>看结果表哪一行</th></tr></thead>
+        <tbody>
+          <tr><td>Claude Code</td><td>Anthropic Messages · <span class="tool">web_search_2025*</span></td><td><code>anthropic-messages</code></td></tr>
+          <tr><td>Codex</td><td>OpenAI Responses · <span class="tool">web_search</span></td><td><code>openai-responses</code></td></tr>
+          <tr><td>omp / OpenCode / RikkaHub / Orca</td><td>当前 provider 对应的协议与工具</td><td>看该 provider 那一行</td></tr>
+          <tr><td>Grok（xAI）</td><td>OpenAI Responses · <span class="tool">web_search</span>（<span class="tool">x_search</span> 是可选追加行）</td><td><code>openai-responses</code> / <code>openai-responses:x_search</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout"><b>一句话：</b>搜索能力跟着“协议 + 工具名 + 端点 + 模型”走，不跟着客户端名字走；客户端只是把请求原样送上去的人。</div>
+  </section>
+
+  <!-- 02 -->
+  <section class="sec" id="special">
+    <div class="sec-head"><span class="sec-num">02</span><h2>特殊适配</h2></div>
+    <p class="sec-sub">下面几个客户端的搜索工具不是标准托管形状，或走的是自己的搜索服务，单独说明。</p>
+
+    <div class="agent-grid">
+      <div class="agent">
+        <div class="agent-top"><h3>Antigravity <span class="muted">search_web</span></h3><span class="where cli">客户端工具</span></div>
+        <p>搜索工具是客户端工具 <code>search_web</code>（query 由模型给出），登录模式下由 Antigravity 后端执行、扣 Antigravity 登录额度；它<b>不等于</b> Gemini 协议行的 <code>google_search</code>。</p>
+        <p>只有切到 Gemini API key 直连（<code>modelProvider: "gemini"</code> + <code>GEMINI_API_KEY</code>）时才走 Gemini 协议；此时能否搜看 Gemini 行是否真的执行 <code>google_search</code> 并返回 <code>groundingMetadata</code>。</p>
+        <div class="snip">登录模式 → search_web（后端执行）
+Gemini key 直连 → google_search → 看 Gemini 行</div>
+      </div>
+      <div class="agent">
+        <div class="agent-top"><h3>Kimi Code <span class="muted">WebSearch</span></h3><span class="where cli">客户端工具</span></div>
+        <p>客户端工具 <code>WebSearch</code>，走 Kimi 自己的搜索服务，不在这三个协议行里。模型侧只看到普通工具调用，探测器不覆盖。</p>
+        <div class="snip">tool_calls → name: WebSearch → Kimi 搜索服务 → tool result</div>
+      </div>
+      <div class="agent">
+        <div class="agent-top"><h3>DeepSeek / DSH <span class="muted">兼容端点</span></h3><span class="where srv">换端点</span></div>
+        <p>走 Anthropic 兼容端点 <code>/anthropic/v1/messages</code>，只认 <code>web_search_20250305</code> / <code>web_search_20260209</code>；另有 <code>deepseek_web_search</code>、<code>deepseek_read_url</code>（仅 flash 系模型，不能与标准工具混用）。Responses 入口不认 OpenAI <code>web_search</code>。</p>
+        <div class="snip">/anthropic/v1/messages
+  web_search_20250305 / 20260209 ✅
+  deepseek_web_search ✅（仅 flash）
+/responses → web_search ❌（只认 deepseek_web_search）</div>
+      </div>
+      <div class="agent">
+        <div class="agent-top"><h3>x_search <span class="muted">Grok</span></h3><span class="where orch">可选追加</span></div>
+        <p>x_search 通过 OpenAI Responses 协议声明，回执是 <code>custom_tool_call</code>（<code>name</code> 以 <code>x_</code> 开头），不是 <code>server_tool_use</code>。判定看 <code>server_side_tool_usage_details.x_search_calls</code>，来源数看 <code>x_posts_fetched</code>；按 web_search 解析会永远判成 0 次。</p>
+        <div class="snip">custom_tool_call → x_keyword_search
+                    x_user_search
+                    x_thread_fetch</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 -->
+  <section class="sec" id="test">
+    <div class="sec-head"><span class="sec-num">03</span><h2>用探测器验证</h2></div>
+    <p class="sec-sub">每个协议一条命令。判定不看 HTTP 200，只看“工具调用次数 + 来源数量”这一对证据。</p>
+
+    <div class="steps">
+      <div class="step">
+        <b>先测端点是否真的实现了该协议。</b>
+        <span class="cmd">python3 search_probe.py --protocol all --base-url &lt;端点&gt; --key-env KEY</span>
+      </div>
+      <div class="step">
+        <b>再按客户端选协议。</b>
+        Claude Code → <code>anthropic-messages</code>；Codex → <code>openai-responses</code>；Gemini / Antigravity（直连 Gemini API 时）→ <code>gemini</code>；DeepSeek / DSH → <code>anthropic-messages</code>（换端点）；Grok → <code>openai-responses</code>（<code>x_search</code> 是可选追加行）。Antigravity 的 <code>search_web</code> 是客户端工具，不由探测器测。
+      </div>
+      <div class="step">
+        <b>看回执，不看文案。</b>
+        PASS 需要 <code>tool_calls &gt; 0</code> 且 <code>sources &gt; 0</code>；只有调用没有来源是 EMPTY；连调用都没有是 NOT_INVOKED。
+      </div>
+      <div class="step">
+        <b>同一个 key，换端点再测一次。</b>
+        协议能力是端点属性，不是 key 属性。换端点可能改变工具名是否被接受。
+      </div>
+    </div>
+
+    <div style="height:14px"></div>
+    <div class="legend">
+      <span class="vb v-pass"><i></i>PASS · 调用 + 来源</span>
+      <span class="vb v-empty"><i></i>EMPTY · 调用但 0 来源</span>
+      <span class="vb v-not_invoked"><i></i>NOT_INVOKED · 没调用</span>
+      <span class="vb v-rejected"><i></i>REJECTED · 4xx 拒绝</span>
+      <span class="vb v-auth"><i></i>AUTH · 401/403</span>
+      <span class="vb v-error"><i></i>ERROR · 超时/非 JSON</span>
+      <span class="vb v-no_model"><i></i>NO_MODEL · 无可用模型</span>
+    </div>
+
+    <div class="callout blue" style="margin-top:16px">直接在应用窗口里测：<a href="ui.html#probe">打开探测面板 →</a>（填入端点与 Key，勾选对应协议即可）。</div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="mono">search_probe.py · ui.html · agents.html</div>
+</footer>
+
+</body>
+</html>

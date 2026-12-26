@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="协议探测">
+  <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="32" cy="32" r="4"/>
+    <path d="M24 24a11.3 11.3 0 0 0 0 16M40 24a11.3 11.3 0 0 1 0 16"/>
+    <path d="M17 17a21.2 21.2 0 0 0 0 30M47 17a21.2 21.2 0 0 1 0 30"/>
+    <path d="M32 8v6M32 50v6M8 32h6M50 32h6"/>
+  </g>
+</svg>

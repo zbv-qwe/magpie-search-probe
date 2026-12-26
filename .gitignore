@@ -1,0 +1,26 @@
+# OS / editor noise
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Backups (this project keeps dated .bak-* copies and *.bak* files locally)
+.bak-*
+*.bak
+*.bak-*
+*.bak*
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Local scratch
+*.log
+*.tmp
+.env

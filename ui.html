@@ -1,0 +1,1918 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="probe-token" content="__PROBE_TOKEN__">
+<title>协议探测</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="tb-brand">协议探测<span class="ver">SEARCH PROBE</span></div>
+  <nav class="tb-tabs">
+    <a class="tab active" id="tab-probe" href="#probe">探测</a>
+    <a class="tab" id="tab-ref" href="#ref">协议</a>
+    <a class="tab" href="agents.html">Agent</a>
+  </nav>
+  <div class="tb-right">
+    <span class="status" id="svc-status"><i></i><span id="svc-text">检查本地服务…</span></span>
+  </div>
+</header>
+
+<!-- ============================ 探测 ============================ -->
+<div id="view-probe" hidden>
+  <div class="probe-shell">
+    <section id="conclusion" class="conclusion">
+      <div class="concl-left">
+        <div class="eyebrow">能否原生搜索？</div>
+        <div class="verdict-line"><h1 id="verdict-big" class="verdict-big idle">尚未探测</h1><i class="vbig-dot"></i></div>
+        <div class="subline">
+          <span id="endpoint-line" class="endpoint-line" title="当前端点">—</span>
+          <span id="summary" class="summary"></span>
+        </div>
+        <div id="empty-hint" class="empty-hint">选供应商，或填写端点与 Key，点击一键全测：先看协议连通，再看搜索工具能不能真的执行。</div>
+      </div>
+
+      <div class="ctrl">
+        <!-- 供应商：文字式下拉；手动模式在同一列展开端点与 Key -->
+        <div class="prov-row" id="prov-row">
+          <div class="prov-display" id="prov-display" aria-hidden="true">
+            <b id="prov-name">—</b>
+            <span id="prov-detail"></span>
+            <svg class="prov-chev" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <select id="prov-select" aria-label="供应商"></select>
+        </div>
+        <label class="u-field" id="field-base" hidden>
+          <span class="u-k">端点 URL</span>
+          <input type="text" id="base" placeholder="https://api.openai.com/v1" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="u-field" id="field-key" hidden>
+          <span class="u-k">Key</span>
+          <span class="u-wrap">
+            <input type="password" id="key" placeholder="sk-…" spellcheck="false" autocomplete="off">
+            <button type="button" class="act" id="toggle-key">显示</button>
+          </span>
+        </label>
+        <div id="prov-info" class="prov-info" hidden></div>
+
+        <div class="mrow">
+          <button type="button" class="chip-btn" id="model-picker-btn" hidden>选择模型 ▾</button>
+        </div>
+        <div id="model-avail-note" class="mnote" hidden></div>
+
+        <div class="brow">
+          <button type="button" class="run-btn" id="run">一键全测 →</button>
+          <button type="button" class="pill-btn" id="stop" hidden>停止</button>
+          <button type="button" class="pill-btn" id="get-models">获取模型</button>
+        </div>
+        <div class="textlinks">
+          <button type="button" class="tlink" id="adv-toggle" aria-expanded="false">高级选项</button>
+          <span class="dot-sep">·</span>
+          <span class="tlink-static">形状 ▸ 看每列协议形状</span>
+          <span class="shortcut" id="shortcut-label">⌘/Ctrl + Enter</span>
+        </div>
+      </div>
+    </section>
+
+    <main id="probe-main" class="probe-main">
+      <!-- 三条协议栏：三列等分，无卡片 -->
+      <section id="cards" class="cols">
+        <article class="pcard idle" data-proto="openai-responses">
+          <div class="pc-head">
+            <span class="pc-no">01</span>
+            <div class="pc-id">
+              <div class="pc-name">OpenAI Responses</div>
+              <div class="pc-path" title="/v1/responses">/v1/responses</div>
+            </div>
+            <button type="button" class="shape-btn" aria-expanded="false">形状 ▸</button>
+            <div class="proto-pop" role="tooltip">
+              <div class="pop-title">OpenAI Responses</div>
+              <ul>
+                <li>新一代 Agent 协议：输出是 typed items（<code>reasoning</code> / <code>web_search_call</code> / <code>message</code>），不是 message 数组</li>
+                <li><code>previous_response_id</code> 让服务端维持对话状态</li>
+                <li>顶层 <code>instructions</code>；内置托管工具 <code>web_search</code>，xAI 经此协议用 <code>x_search</code></li>
+              </ul>
+              <div class="pop-tool">内置搜索工具 <code>web_search</code>（OpenAI 标准名；xAI 另用 <code>x_search</code>）· 证据 <code>web_search_call</code> / <code>action.sources</code> / <code>usage.server_tool_use.web_search_requests</code>。DeepSeek 的 Responses 入口不认 <code>web_search</code>，只认自家 <code>deepseek_web_search</code>。</div>
+            </div>
+          </div>
+          <div class="pc-main">
+            <div class="pc-vrow"><div class="pc-verdict"><i class="vdot"></i><span class="pc-verdict-text">—</span></div><span class="pc-csub"></span></div>
+            <div class="prog" hidden>
+              <div class="ruler" role="progressbar" aria-label="OpenAI Responses 探测进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+              <div class="stage"><span class="st-main">连接端点…</span><span class="st-time">等待响应 0.0s</span></div>
+            </div>
+            <p class="pc-reason">未测</p>
+          </div>
+          <div class="pc-rows"></div>
+          <div class="pc-meta">—</div>
+          <div class="pc-connect" data-row="openai-responses:connect">未测</div>
+          <div class="pc-more" hidden><span class="pc-more-label">查看证据 →</span></div>
+        </article>
+
+        <article class="pcard idle" data-proto="anthropic-messages">
+          <div class="pc-head">
+            <span class="pc-no">02</span>
+            <div class="pc-id">
+              <div class="pc-name">Anthropic Messages</div>
+              <div class="pc-path" title="/v1/messages">/v1/messages</div>
+            </div>
+            <button type="button" class="shape-btn" aria-expanded="false">形状 ▸</button>
+            <div class="proto-pop" role="tooltip">
+              <div class="pop-title">Anthropic Messages</div>
+              <ul>
+                <li>顶层 <code>system</code> 字段，不放进 messages</li>
+                <li><code>content</code> 是 block 数组：<code>text</code> / <code>tool_use</code> / <code>thinking</code></li>
+                <li>请求头 <code>x-api-key</code> + <code>anthropic-version</code></li>
+                <li>扩展思考（thinking）与 prompt caching</li>
+              </ul>
+              <div class="pop-tool">内置搜索工具 <code>web_search_20250305</code> / <code>web_search_20260209</code> / <code>web_search_20260318</code>（Anthropic 日期版本；裸 <code>web_search</code> 不合法；DeepSeek 兼容入口只认 20250305 / 20260209）· 证据 <code>server_tool_use</code> / <code>web_search_tool_result</code> 条数 / <code>usage.server_tool_use.web_search_requests</code>。</div>
+            </div>
+          </div>
+          <div class="pc-main">
+            <div class="pc-vrow"><div class="pc-verdict"><i class="vdot"></i><span class="pc-verdict-text">—</span></div><span class="pc-csub"></span></div>
+            <div class="prog" hidden>
+              <div class="ruler" role="progressbar" aria-label="Anthropic Messages 探测进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+              <div class="stage"><span class="st-main">连接端点…</span><span class="st-time">等待响应 0.0s</span></div>
+            </div>
+            <p class="pc-reason">未测</p>
+          </div>
+          <div class="pc-rows"></div>
+          <div class="pc-meta">—</div>
+          <div class="pc-connect" data-row="anthropic-messages:connect">未测</div>
+          <div class="pc-more" hidden><span class="pc-more-label">查看证据 →</span></div>
+        </article>
+
+        <article class="pcard idle" data-proto="gemini">
+          <div class="pc-head">
+            <span class="pc-no">03</span>
+            <div class="pc-id">
+              <div class="pc-name">Gemini generateContent</div>
+              <div class="pc-path" title="/v1beta/models/{model}:generateContent">/v1beta/models/{model}:generateContent</div>
+            </div>
+            <button type="button" class="shape-btn" aria-expanded="false">形状 ▸</button>
+            <div class="proto-pop" role="tooltip">
+              <div class="pop-title">Gemini generateContent</div>
+              <ul>
+                <li>模型写在路径里：<code>/v1beta/models/{model}:generateContent</code></li>
+                <li><code>contents[].parts[]</code> 结构（role + parts）</li>
+                <li>搜索 grounding 看响应里的 <code>groundingMetadata</code>（<code>webSearchQueries</code> / <code>groundingChunks</code>）</li>
+                <li>请求头 <code>x-goog-api-key</code></li>
+              </ul>
+              <div class="pop-tool">内置搜索工具 <code>google_search</code>（REST snake_case；Vertex / camelCase 写 <code>googleSearch</code>；<code>google_search_retrieval</code> 仅旧 Gemini 1.5 模型用）· 证据 <code>groundingMetadata</code>（webSearchQueries / groundingChunks）。第三方中转可能收下工具但不执行，回执里出现 <code>groundingMetadata</code> 才算 PASS。</div>
+            </div>
+          </div>
+          <div class="pc-main">
+            <div class="pc-vrow"><div class="pc-verdict"><i class="vdot"></i><span class="pc-verdict-text">—</span></div><span class="pc-csub"></span></div>
+            <div class="prog" hidden>
+              <div class="ruler" role="progressbar" aria-label="Gemini generateContent 探测进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+              <div class="stage"><span class="st-main">连接端点…</span><span class="st-time">等待响应 0.0s</span></div>
+            </div>
+            <p class="pc-reason">未测</p>
+          </div>
+          <div class="pc-rows"></div>
+          <div class="pc-meta">—</div>
+          <div class="pc-connect" data-row="gemini:connect">未测</div>
+          <div class="pc-more" hidden><span class="pc-more-label">查看证据 →</span></div>
+        </article>
+      </section>
+
+      <!-- 证据链：方向 A，右侧固定竖栏 -->
+      <section id="evidence" class="evidence rail" aria-label="证据链">
+        <div class="ev-head">
+          <div class="ev-top">
+            <h2 class="section-label">证据链</h2>
+            <span id="ev-pill"></span>
+          </div>
+          <div id="evidence-hint" class="evidence-hint">选一列查看证据</div>
+        </div>
+        <div id="detail" class="detail"></div>
+      </section>
+    </main>
+
+    <div id="form-msg" class="msg msg-row"></div>
+
+    <footer id="cmdbar" class="cmdbar">
+      <button type="button" class="flink" id="mcp-toggle" aria-expanded="false">MCP · Gemini Web Search</button>
+      <button type="button" class="flink" id="export" disabled>导出 JSON</button>
+      <button type="button" class="flink" id="clear">清空</button>
+      <span class="cmd-spacer"></span>
+      <span id="res-sub" class="res-sub">尚未运行</span>
+    </footer>
+  </div><!-- /probe-shell -->
+
+  <!-- 模型多选浮层 -->
+  <div id="model-picker" class="popover picker-pop" hidden>
+    <div class="pk-head">
+      <div><div class="pk-title">选择模型</div><div class="pk-sub" id="model-pick-count">共 0 个</div></div>
+      <span class="picker-acts"><button type="button" class="act" id="models-all">全选</button><button type="button" class="act" id="models-none">清空</button></span>
+    </div>
+    <div class="model-choices" id="model-choices"></div>
+    <div class="hint picker-hint" id="model-pick-hint">未勾选：每个协议自动选模型。</div>
+    <div class="pk-foot">
+      <button type="button" class="btn sm" id="model-cancel">取消</button>
+      <button type="button" class="btn primary sm" id="model-ok">确定</button>
+    </div>
+  </div>
+
+  <!-- 高级选项浮层 -->
+  <div id="adv-pop" class="popover adv-pop" hidden>
+    <div class="pop-head">高级选项</div>
+    <label class="check"><input type="checkbox" id="x-search"> 加测 xAI <code>x_search</code>（经 OpenAI Responses）</label>
+    <div class="hint x-search-hint">xAI x_search：只对 xAI 模型（grok 系列）有意义；用 gpt / claude 等模型通常会被拒或不被调用，而且照样慢。<b>慢 2–5 分钟、较贵，默认不跑</b>。回执是 <code>custom_tool_call</code>。勾选后整轮只跑一行，优先用已勾选的 grok 模型。</div>
+    <label class="ifield">
+      <span>模型 <em>留空 = 用勾选 / 自动</em></span>
+      <input type="text" id="model" list="model-datalist" placeholder="例如 gpt-5.6 / claude-opus-5-5" spellcheck="false" autocomplete="off">
+    </label>
+    <label class="ifield">
+      <span>提示词</span>
+      <textarea id="prompt" rows="2" spellcheck="false"></textarea>
+    </label>
+    <label class="ifield">
+      <span>超时 <em>秒</em></span>
+      <input type="number" id="timeout" min="5" max="900" step="5" value="120">
+    </label>
+    <label class="check"><input type="checkbox" id="strict"> 找不到原生模型时不回退</label>
+  </div>
+  <datalist id="model-datalist"></datalist>
+
+  <!-- MCP 抽屉：常驻 DOM，.open 时从右侧滑出 -->
+  <aside id="mcp-panel" class="mcp-panel" aria-hidden="true" inert>
+    <div class="mcp-head">
+      <div>
+        <div class="mcp-kicker">MCP · GEMINI WEB SEARCH</div>
+        <h2>补位配置</h2>
+      </div>
+      <button type="button" class="act" id="mcp-close" aria-label="关闭">关闭 ✕</button>
+    </div>
+    <div class="mcp-body">
+      <div class="why-mcp" id="why-mcp">
+        <div class="why-title">为什么要有这个 MCP</div>
+        <div class="hint why-mcp-body">
+          <div>Magpie 搜索只认 Google 官方端点 Gemini；第三方中转进不了 searcher。</div>
+          <div>经它的搜索被转成 Anthropic 形状去调自家 /v1/messages，中转不认 → 降级 Tavily 或不执行。</div>
+          <div>本 MCP 直连中转原生 generateContent + google_search，只认 groundingMetadata。</div>
+          <div>上游 issue #9330 仍开放未合并，在那之前用它补位。</div>
+        </div>
+      </div>
+      <div class="hint" id="mcp-status">gemini-web-search · 读取中…</div>
+      <label class="ifield">
+        <span>从 Magpie 供应商带入</span>
+        <select id="mcp-provider"></select>
+      </label>
+      <label class="ifield" id="mcp-model-field" hidden>
+        <span>Models</span>
+        <select id="mcp-model"></select>
+      </label>
+      <div class="hint" id="mcp-key-hint" hidden></div>
+      <div id="mcp-manual" hidden>
+        <label class="ifield">
+          <span>Base URL</span>
+          <input type="text" id="mcp-base" placeholder="https://vulcanapi.com" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="ifield">
+          <span>Model</span>
+          <input type="text" id="mcp-model-manual" placeholder="gemini-4-hydrogen" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="ifield">
+          <span>API Key <em>只留在内存</em></span>
+          <input type="password" id="mcp-key" placeholder="sk-…" spellcheck="false" autocomplete="off">
+        </label>
+      </div>
+      <div class="conn-actions mcp-actions">
+        <button type="button" class="btn primary sm" id="mcp-save">写入 MCP 配置</button>
+        <button type="button" class="btn sm" id="mcp-test">测一下</button>
+      </div>
+      <div class="msg" id="mcp-msg"></div>
+      <div class="hint" id="mcp-last"></div>
+      <div class="hint">授权客户端与关闭 magpie-web-search 在 Magpie 的 Library → MCP 页面勾选。</div>
+    </div>
+  </aside>
+</div><!-- /view-probe -->
+
+<!-- ============================ 协议参考 ============================ -->
+<div class="doc" id="view-ref" hidden>
+  <div class="doc-head">
+    <h1>协议</h1>
+    <p>官方协议 · 内置搜索工具 · 判定标准</p>
+  </div>
+
+  <section class="doc-sec" id="ref-layers">
+    <div class="doc-h"><span class="doc-num">01</span><h2>口径</h2></div>
+    <p class="doc-sub">这个工具按协议组织，不按客户端组织。协议决定工具能不能被表达、端点决定到底有没有搜：原生支持 ≠ 这个端点能不能搜，接受 ≠ 能搜。HTTP 200 但回执没有服务端搜索证据就是 <code>NOT_INVOKED</code>，PASS 必须看到 <code>web_search_call</code> / <code>server_tool_use</code> / <code>groundingMetadata</code>。</p>
+    <div class="doc-grid c3">
+      <div class="doc-card">
+        <h3>协议</h3>
+        <p>应用层 API 的语法：OpenAI Responses、Anthropic Messages、Gemini generateContent。决定请求体、工具名与成功回执的形状。</p>
+      </div>
+      <div class="doc-card">
+        <h3>执行位置</h3>
+        <p>厂商托管工具在服务端搜，回执留痕；普通 <code>function</code> 工具由客户端自己搜，模型侧看不到搜索。</p>
+      </div>
+      <div class="doc-card">
+        <h3>客户端</h3>
+        <p>Claude Code、Codex、DSH 等只是“谁用了哪种协议”的举例，不是探测维度；能力跟着协议与端点走。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="doc-sec" id="ref-protocols">
+    <div class="doc-h"><span class="doc-num">02</span><h2>三个协议</h2></div>
+    <p class="doc-sub">只列官方名，不自造叫法。方法均为 POST，路径即端点；同一协议上各厂商认的工具名不同，这是错配的根源。</p>
+    <div class="table-wrap">
+      <table class="dtable">
+        <thead>
+          <tr><th>协议（官方名）</th><th>端点路径</th><th>各厂商认的搜索工具</th><th>谁执行</th><th>成功证据</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="pname">OpenAI Responses</span></td>
+            <td><span class="path">/v1/responses</span></td>
+            <td>OpenAI <span class="tool">web_search</span> ✅ · xAI <span class="tool">web_search</span> + <span class="tool">x_search</span> ✅ · DeepSeek ❌（只认 <span class="tool">deepseek_web_search</span>）</td>
+            <td>对应厂商服务端</td>
+            <td class="ev">web_search_call · action.sources · usage.server_tool_use.web_search_requests</td>
+          </tr>
+          <tr>
+            <td><span class="pname">Anthropic Messages</span></td>
+            <td><span class="path">/v1/messages</span></td>
+            <td>Anthropic <span class="tool">web_search_20250305 / web_search_20260209 / web_search_20260318</span> ✅ · DeepSeek <span class="tool">web_search_20250305 / web_search_20260209</span> ✅（另有 <span class="tool">deepseek_web_search</span> / <span class="tool">deepseek_read_url</span>）</td>
+            <td>Anthropic / DeepSeek 服务端</td>
+            <td class="ev">server_tool_use · web_search_tool_result · usage.server_tool_use</td>
+          </tr>
+          <tr>
+            <td><span class="pname">Gemini generateContent</span></td>
+            <td><span class="path">/v1beta/models/{model}:generateContent</span></td>
+            <td>Google <span class="tool">google_search</span> ✅（官方主机）· 第三方中转 ❓ 不保证执行，以实测为准</td>
+            <td>Google 官方端点；第三方中转以实测为准</td>
+            <td class="ev">groundingMetadata.webSearchQueries · groundingChunks</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout"><b>错配矩阵：</b>协议原生支持搜索 ≠ 这个端点能不能搜。同一个 DeepSeek key，Anthropic 入口认 <code>web_search_2025*</code>，Responses 入口不认 OpenAI <code>web_search</code>（400，只认 <code>deepseek_web_search</code>）；xAI 的 <code>x_search</code> 回执不是 <code>server_tool_use</code>，而是 <code>custom_tool_call</code>。接受 ≠ 能搜——没有服务端执行痕迹就是 <code>NOT_INVOKED</code>。协议形状、工具名、端点、模型四件事要对上。</div>
+  </section>
+
+  <section class="doc-sec" id="ref-through">
+    <div class="doc-h"><span class="doc-num">03</span><h2>经过 Magpie 时看什么</h2></div>
+    <p class="doc-sub">结果表直连测的是端点本身；请求经过客户端或代理时，还要看它愿不愿意把该协议 / 工具原样送上去。</p>
+    <div class="doc-grid c2">
+      <div class="doc-card">
+        <h3>Gemini 只认官方主机</h3>
+        <p>只认 <code>generativelanguage.googleapis.com</code>、Google 登录（Gemini CLI / Antigravity）或官方 AI Studio key；第三方 Gemini 中转不会被选为代搜供应商，协议降级也不会落到 Gemini。</p>
+      </div>
+      <div class="doc-card">
+        <h3>Anthropic / Responses 中转</h3>
+        <p>勾「自己能联网搜索」（Searches）后请求原样透传；代搜辅助请求固定发 Anthropic 形状的 <code>web_search_20250305</code>，能通过它的中转才可手动设为代搜供应商。</p>
+      </div>
+    </div>
+    <p class="doc-sub" style="margin-top:14px">结果表 Magpie 列按上述规则由该行实测结果推算，不是新探测：<code>✅ 可用</code> · <code>◐ 仅透传</code> · <code>✅ 官方 key</code> · <code>⚠ 仅直连</code> · <code>—</code>。</p>
+
+    <div class="doc-h" style="margin-top:22px"><h2>探测结果的适用范围</h2></div>
+    <p class="doc-sub">读结果表时记住两条边界，别把「端点能搜」直接当成「客户端里能搜」。</p>
+    <div class="doc-grid c2">
+      <div class="doc-card">
+        <h3>只测这一组组合</h3>
+        <p>直连被测端点、原样发出搜索工具声明；结果只说明「协议 + 工具名 + 端点 + 模型」这个组合直接调用时能否搜。</p>
+      </div>
+      <div class="doc-card">
+        <h3>还要看它原不原样送</h3>
+        <p>经过代理或客户端时，还要看它是否原样送上去；客户端自带工具不算原生搜索，如 Antigravity 的 <code>search_web</code> 由其后端的登录额度执行。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="doc-sec" id="ref-verdicts">
+    <div class="doc-h"><span class="doc-num">04</span><h2>判定</h2></div>
+    <p class="doc-sub">“文档写了”“HTTP 200 了”“模型说搜了”都不算证据。第三方中转的 Gemini 可能 HTTP 200 但 <code>toolUsePromptTokenCount: 0</code>、没有 <code>groundingMetadata</code> —— 这就是 <code>NOT_INVOKED</code>。PASS 必须看到服务端搜索证据。</p>
+    <div class="table-wrap">
+      <table class="dtable">
+        <thead><tr><th>判定</th><th>含义</th><th>退出码</th><th>怎么读</th></tr></thead>
+        <tbody>
+          <tr><td><span class="vb v-pass"><i></i>PASS</span></td><td>工具被调用，且至少返回 1 条来源</td><td class="ev">0</td><td>真的能搜。</td></tr>
+          <tr><td><span class="vb v-empty"><i></i>EMPTY</span></td><td>工具被调用，但结果 0 条</td><td class="ev">10</td><td>有工具壳，没搜索内容。</td></tr>
+          <tr><td><span class="vb v-not_invoked"><i></i>NOT_INVOKED</span></td><td>HTTP 200，但没有任何服务端搜索痕迹</td><td class="ev">11</td><td>工具被吞，或模型没调用。</td></tr>
+          <tr><td><span class="vb v-rejected"><i></i>REJECTED</span></td><td>请求或工具被 API 拒绝（4xx/5xx）</td><td class="ev">12</td><td>协议层就不让进门。</td></tr>
+          <tr><td><span class="vb v-auth"><i></i>AUTH</span></td><td>401 / 403</td><td class="ev">13</td><td>分组或权限不匹配。</td></tr>
+          <tr><td><span class="vb v-error"><i></i>ERROR</span></td><td>超时、非 JSON、返回 HTML 等</td><td class="ev">14</td><td>传输或端点问题。</td></tr>
+          <tr><td><span class="vb v-no_model"><i></i>NO_MODEL</span></td><td>该协议没有可用模型</td><td class="ev">15</td><td>模型列表里没有这一族的模型。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="doc-sec" id="ref-sources">
+    <div class="doc-h"><span class="doc-num">05</span><h2>参考资料</h2></div>
+    <div class="links">
+      <a href="https://dev.to/xiuai-lab/one-api-does-not-mean-one-protocol-chat-completions-responses-messages-and-gemini-39kd" target="_blank" rel="noopener">One API does not mean one protocol ↗</a>
+      <a href="https://qcode.cc/en/anthropic-messages-vs-openai-chat-vs-responses-api" target="_blank" rel="noopener">Messages vs Chat vs Responses ↗</a>
+      <a href="https://wangruofeng007.com/blog/2026-08/llm-api-protocols-comparison" target="_blank" rel="noopener">LLM API protocols comparison ↗</a>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div><span class="mono">python3 search_probe.py --protocol all --base-url &lt;端点&gt; --key-env KEY --timeout 120</span></div>
+    <div>key 只显示掩码 · 不落盘 · 不上传</div>
+  </footer>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  // API base is relative to this page: /ui.html -> /api/*, and through the
+  // magpie web proxy .../_magpie/service/ui.html -> .../_magpie/service/api/*.
+  var API_BASE = new URL('api/', location.href).href;
+  var TOKEN = (document.querySelector('meta[name="probe-token"]') || {}).content || '';
+  var HAS_SERVER = TOKEN.length > 0 && TOKEN.indexOf('__PROBE') !== 0;
+  var PROMPT_DEFAULT = "Use your web search tool now. Search for today's latest news about OpenAI. Do not answer from memory. Return one headline and its URL.";
+  var STORE_KEY = 'search-probe-form-v1';
+  var RUN_LABEL = '一键全测 →';
+  var RUNNING_LABEL = '探测中…';
+  // One click probes every official protocol: one 协议连通 row (no search
+  // tool) + one 搜索工具 row (tool candidates tried by the engine). xAI
+  // x_search stays opt-in. Model ticks add per-model search-tool rows.
+  var PROBE_TARGETS = ['openai-responses', 'anthropic-messages', 'gemini'];
+  var X_SEARCH_TARGET = 'openai-responses:x_search';
+  var PROTO_META = {
+    'openai-responses': {name:'OpenAI Responses', native:true, tools:['web_search','deepseek_web_search']},
+    'anthropic-messages':{name:'Anthropic Messages', native:true, tools:['web_search_20260318','web_search_20260209','web_search_20250305','deepseek_web_search']},
+    'gemini':           {name:'Gemini generateContent', native:true, tools:['google_search']}
+  };
+  var VERDICT_LABEL = {pass:'PASS', empty:'EMPTY', not_invoked:'NOT_INVOKED', rejected:'REJECTED', auth:'AUTH', error:'ERROR', no_model:'NO_MODEL'};
+  var VERDICT_CLASS = {pass:'v-pass', empty:'v-empty', not_invoked:'v-not_invoked', rejected:'v-rejected', auth:'v-auth', error:'v-error', no_model:'v-no_model'};
+
+  var rows = new Map();
+  var order = [];
+  var selected = null;
+  var running = false;
+  var runT0 = 0;        // v18c: wall clock for the header's 已用 timer
+  var tickTimer = null; // v18c: one 200ms ticker paints progress + elapsed
+  var abortCtrl = null;
+  var exitCode;
+  var keyMask = '';
+  var modelCount;
+  var runPickCount = 0;
+  var providersList = [];
+  var maxModels = 8;
+  var savedProv = '';
+  var currentProvId = '__manual__';
+  var modelList = [];
+  var confirmedPicks = [];
+  var draftPicks = new Set();
+
+  function esc(v){
+    return String(v == null ? '' : v)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+  function fmtMs(ms){
+    if (ms == null) return '—';
+    if (ms < 1000) return ms + 'ms';
+    return (ms / 1000).toFixed(1) + 's';
+  }
+  function trunc(s, n){ s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; }
+  function setMsg(text, cls){
+    var m = $('#form-msg');
+    m.textContent = text || '';
+    m.className = 'msg msg-row' + (cls ? ' ' + cls : '');
+  }
+  function badge(v, label){
+    return '<span class="vb ' + (VERDICT_CLASS[v] || 'v-pending') + '"><i></i>' + esc(label || VERDICT_LABEL[v] || v) + '</span>';
+  }
+  // Anchor a popover below its trigger, right-aligned with the control column.
+  function placePopover(pop, anchor){
+    var hostEl = $('#view-probe');
+    var colEl = $('.ctrl') || anchor;
+    if (!hostEl || !anchor || !colEl) return;
+    var host = hostEl.getBoundingClientRect();
+    var a = anchor.getBoundingClientRect();
+    var c = colEl.getBoundingClientRect();
+    pop.style.top = Math.max(8, Math.round(a.bottom - host.top + 8)) + 'px';
+    pop.style.right = Math.max(12, Math.round(host.right - c.right)) + 'px';
+    pop.style.left = 'auto';
+  }
+
+  /* ---------- form / persistence ---------- */
+  function providerById(id){
+    for (var i = 0; i < providersList.length; i++) if (providersList[i].id === id) return providersList[i];
+    return null;
+  }
+  function activeProvider(){ return providerById($('#prov-select').value); }
+  function isProviderMode(){ return !!activeProvider(); }
+  function providerPrimaryUrl(p){
+    if (!p || !p.urls) return '';
+    var derived = p.derived || [];
+    var order = ['openai-responses', 'anthropic-messages', 'gemini'];
+    for (var i = 0; i < order.length; i++) {
+      if (p.urls[order[i]] && derived.indexOf(order[i]) < 0) return p.urls[order[i]];
+    }
+    return p.urls['chat'] || p.urls['openai-responses'] || p.urls['anthropic-messages'] || p.urls['gemini'] || '';
+  }
+  function protoConfigured(proto){
+    var p = activeProvider();
+    if (!p) return true;
+    return !!(p.urls && p.urls[proto]);
+  }
+  function configuredProtocols(){
+    return PROBE_TARGETS.filter(function(p){ return protoConfigured(p); });
+  }
+  // Unified one-click probe: configured official protocols with their built-in
+  // hosted search tools, plus xAI x_search only when opted in from 高级选项.
+  function selectedTargets(){
+    var p = activeProvider();
+    var out = PROBE_TARGETS.filter(function(t){ return !p || (p.urls && p.urls[t]); });
+    var xs = $('#x-search');
+    if (xs && xs.checked && (!p || (p.urls && p.urls['openai-responses']))) out.push(X_SEARCH_TARGET);
+    return out;
+  }
+  /* ---------- model picker (draft / confirm, capped at maxModels) ---------- */
+  function pickedModels(){
+    return confirmedPicks.slice();
+  }
+  function syncChoices(){
+    $$('#model-choices input[type=checkbox]').forEach(function(cb){ cb.checked = draftPicks.has(cb.value); });
+  }
+  function setPickHint(text, warn){
+    var h = $('#model-pick-hint');
+    if (!h) return;
+    h.textContent = text || '未勾选：每个协议自动选模型。';
+    h.classList.toggle('pk-warn', !!warn);
+  }
+  function draftHint(){
+    var n = draftPicks.size;
+    if (!n) return '未勾选：每个协议自动选模型。';
+    return '已选 ' + n + ' 个（一次最多测 ' + maxModels + ' 个）· 每个模型 × 每个协议各测一行 · 点「确定」生效';
+  }
+  function updatePickCount(){
+    var el = $('#model-pick-count');
+    if (!el) return;
+    el.textContent = '可选 ' + modelList.length + ' 个' + (modelList.length > maxModels ? ' · 一次最多测 ' + maxModels + ' 个' : '');
+  }
+  function renderModelChoices(){
+    $('#model-choices').innerHTML = modelList.map(function(m){
+      return '<label class="model-item" title="' + esc(m) + '"><input type="checkbox" value="' + esc(m) + '"' + (draftPicks.has(m) ? ' checked' : '') + '><span>' + esc(m) + '</span></label>';
+    }).join('');
+    $('#model-datalist').innerHTML = modelList.map(function(m){ return '<option value="' + esc(m) + '"></option>'; }).join('');
+  }
+  function updatePickerButton(){
+    var pb = $('#model-picker-btn');
+    pb.hidden = !modelList.length;
+    var note = $('#model-avail-note');
+    if (note) {
+      note.hidden = !modelList.length;
+      note.textContent = modelList.length
+        ? ('可选 ' + modelList.length + ' 个' + (modelList.length > maxModels ? ' · 一次最多测 ' + maxModels + ' 个' : ''))
+        : '';
+    }
+    if (!modelList.length) {
+      pb.textContent = '选择模型 ▾';
+      pb.removeAttribute('title');
+      return;
+    }
+    if (confirmedPicks.length) {
+      pb.textContent = '已选 ' + confirmedPicks.length + ' 个模型 ▾';
+      pb.title = confirmedPicks.join('、');
+    } else {
+      pb.textContent = '选择模型 ▾';
+      pb.title = '可选 ' + modelList.length + ' 个模型' + (modelList.length > maxModels ? '，一次最多测 ' + maxModels + ' 个' : '');
+    }
+  }
+  function updatePickerUI(){
+    syncChoices();
+    updatePickCount();
+    setPickHint(draftHint(), false);
+  }
+  function closePicker(){
+    // Discard the draft: next open starts again from the confirmed picks.
+    draftPicks = new Set(confirmedPicks);
+    syncChoices();
+    $('#model-picker').hidden = true;
+    var pb = $('#model-picker-btn');
+    if (pb) pb.setAttribute('aria-expanded', 'false');
+    setPickHint(draftHint(), false);
+  }
+  function openPicker(){
+    if (!modelList.length) return;
+    draftPicks = new Set(confirmedPicks);
+    renderModelChoices();
+    $('#adv-pop').hidden = true;
+    $('#adv-toggle').setAttribute('aria-expanded', 'false');
+    placePopover($('#model-picker'), $('#model-picker-btn'));
+    $('#model-picker').hidden = false;
+    $('#model-picker-btn').setAttribute('aria-expanded', 'true');
+    updatePickerUI();
+  }
+  function fillModels(ids){
+    modelList = (ids || []).filter(function(m){ return typeof m === 'string' && m; });
+    confirmedPicks = [];
+    draftPicks = new Set();
+    renderModelChoices();
+    closePicker();
+    updatePickerButton();
+    updatePickCount();
+  }
+  function pickAll(){
+    var n = Math.min(maxModels, modelList.length);
+    draftPicks = new Set(modelList.slice(0, n));
+    syncChoices();
+    if (modelList.length > maxModels) {
+      setPickHint('一次最多测 ' + maxModels + ' 个，已选前 ' + maxModels + ' 个 · 每个模型 × 每个协议各测一行 · 点「确定」生效', true);
+    } else {
+      setPickHint(draftHint(), false);
+    }
+  }
+  function pickNone(){
+    draftPicks = new Set();
+    updatePickerUI();
+  }
+  function confirmPicks(){
+    confirmedPicks = modelList.filter(function(m){ return draftPicks.has(m); });
+    draftPicks = new Set(confirmedPicks);
+    syncChoices();
+    updatePickerButton();
+    closePicker();
+    renderConclusion();
+    if (confirmedPicks.length) setMsg('已选 ' + confirmedPicks.length + ' 个模型：' + confirmedPicks.join('、'), '');
+    else setMsg('');
+  }
+  function persist(){
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        prov: $('#prov-select').value || '__manual__',
+        base: $('#base').value,
+        xSearch: !!($('#x-search') && $('#x-search').checked),
+        model: $('#model').value,
+        prompt: $('#prompt').value,
+        timeout: $('#timeout').value,
+        strict: $('#strict').checked
+      }));
+    } catch (e) { /* private mode / file:// — persistence is optional */ }
+  }
+  function restore(){
+    try {
+      var s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (!s) return;
+      if (typeof s.prov === 'string') savedProv = s.prov;
+      if (s.base) $('#base').value = s.base;
+      if ($('#x-search')) $('#x-search').checked = !!s.xSearch;
+      if (s.model) $('#model').value = s.model;
+      if (s.prompt) $('#prompt').value = s.prompt;
+      if (s.timeout) $('#timeout').value = s.timeout;
+      $('#strict').checked = !!s.strict;
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---------- last run (restored after a refresh) ---------- */
+  // Owner asked for a "探测记录": a refresh used to wipe the result. The last
+  // finished run is kept (results only, never keys) and redrawn on load; 清空
+  // deletes it.
+  var LAST_KEY = 'search-probe-last-run-v1';
+  function saveLastRun(){
+    try {
+      var out = [];
+      order.forEach(function(id){
+        var r = rows.get(id);
+        if (!r) return;
+        if (!r.data && !r.model && !(r.tools && r.tools.length)) return; // empty placeholder
+        var rec = {id: id, status: r.status};
+        if (r.data) rec.data = r.data;
+        if (r.model) rec.model = r.model;
+        if (r.tools) rec.tools = r.tools;
+        out.push(rec);
+      });
+      if (!out.some(function(x){ return x.data; })) return;
+      localStorage.setItem(LAST_KEY, JSON.stringify({
+        v: 1, at: new Date().toISOString(),
+        exit: exitCode == null ? null : exitCode,
+        key: keyMask || '', models: modelCount, picks: runPickCount,
+        rows: out
+      }));
+    } catch (e) { /* private mode / file:// — persistence is optional */ }
+  }
+  function clearLastRun(){
+    try { localStorage.removeItem(LAST_KEY); } catch (e) {}
+  }
+  function restoreLastRun(){
+    var raw = null;
+    try { raw = localStorage.getItem(LAST_KEY); } catch (e) { return false; }
+    if (!raw) return false;
+    var s = null;
+    try { s = JSON.parse(raw); } catch (e) { return false; }
+    if (!s || s.v !== 1 || !Array.isArray(s.rows) || !s.rows.length) return false;
+    rows = new Map(); order = [];
+    s.rows.forEach(function(rec){
+      if (!rec || !rec.id) return;
+      var r = {proto: rec.id, status: rec.data ? 'done' : (rec.status || 'pending'), data: rec.data || null};
+      if (rec.model) r.model = rec.model;
+      if (rec.tools) r.tools = rec.tools;
+      rows.set(rec.id, r);
+      order.push(rec.id);
+    });
+    if (!order.some(function(id){ var r = rows.get(id); return r && r.data; })) { rows = new Map(); order = []; return false; }
+    exitCode = s.exit == null ? undefined : s.exit;
+    keyMask = s.key || '';
+    modelCount = s.models;
+    runPickCount = s.picks || 0;
+    selected = null;
+    $('#empty-hint').hidden = true;
+    setRunningUI(false);
+    var t = s.at ? new Date(s.at) : null;
+    var stamp = (t && !isNaN(t.getTime()))
+      ? ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2) + ' ' + ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2)
+      : '';
+    $('#res-sub').textContent = '上次探测' + (stamp ? ' · ' + stamp : '') + ' · 退出码 ' + (exitCode == null ? '—' : exitCode);
+    renderConclusion();
+    renderCards();
+    var first = order.filter(function(id){ var r = rows.get(id); return r && r.data && r.data.kind !== 'connect'; })[0];
+    if (first) selectRow(first); else setEvidenceHint();
+    $('#export').disabled = !order.some(function(p){ var r = rows.get(p); return r && r.data; });
+    return true;
+  }
+
+  /* ---------- Magpie providers ---------- */
+  function resetRunState(){
+    stopTicker();
+    runT0 = 0;
+    rows = new Map(); order = []; selected = null; exitCode = undefined; keyMask = ''; modelCount = null; runPickCount = 0;
+    $('#detail').classList.remove('show'); $('#detail').innerHTML = '';
+    var evPill = $('#ev-pill'); if (evPill) evPill.innerHTML = '';
+    $('#evidence-hint').hidden = false;
+    setEvidenceHint();
+    $('#empty-hint').hidden = false;
+    $('#summary').innerHTML = '';
+    $('#res-sub').textContent = '尚未运行';
+    $('#export').disabled = true;
+  }
+  function setEvidenceHint(){
+    var h = $('#evidence-hint');
+    if (h) h.textContent = '选一列查看证据';
+  }
+  function selectProvider(id, opts){
+    opts = opts || {};
+    var sel = $('#prov-select');
+    if (sel.value !== id) sel.value = id;
+    var p = providerById(id);
+    var manual = !p;
+    currentProvId = manual ? '__manual__' : p.id;
+    $('#field-base').hidden = !manual;
+    $('#field-key').hidden = !manual;
+    $('#prov-info').hidden = manual;
+    var ie = $('#prov-info');
+    if (manual) {
+      ie.textContent = '';
+      ie.removeAttribute('title');
+      $('#prov-name').textContent = '手动填写端点…';
+      $('#prov-detail').textContent = '';
+      fillModels([]);
+    } else {
+      var maskShort = String(p.keyMask || '').replace(/\s*\(len=\d+\)$/, '');
+      ie.textContent = p.host + ' · key ' + maskShort + (p.searches ? ' · Searches ✓' : '');
+      var protos = Object.keys(p.urls || {}).map(function(k){ return (PROTO_META[k] && PROTO_META[k].name) || k; });
+      var derivedNames = (p.derived || []).map(function(k){ return (PROTO_META[k] && PROTO_META[k].name) || k; });
+      ie.title = '来自 Magpie · ' + protos.join(' / ') +
+        (derivedNames.length ? ' · 地址推得：' + derivedNames.join(' / ') : '') +
+        ' · ' + (p.keyMask || '');
+      $('#prov-name').textContent = p.name || p.id;
+      $('#prov-detail').textContent = p.host + ' · key ' + maskShort;
+      fillModels(p.models || []);
+      if (opts.open && modelList.length) openPicker();
+    }
+    if (opts.persist) {
+      if (opts.reset) {
+        resetRunState();
+        setMsg('');
+      }
+      persist();
+    }
+    renderConclusion();
+    renderCards();
+  }
+  function setupProviderSelect(providers, maxModelsIn){
+    providersList = Array.isArray(providers) ? providers.filter(function(p){ return p && p.id; }) : [];
+    maxModels = Number(maxModelsIn) > 0 ? Number(maxModelsIn) : 8;
+    var sel = $('#prov-select');
+    sel.innerHTML = '';
+    providersList.forEach(function(p){
+      var o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = (p.name || p.id) + '（' + (p.host || '') + '）';
+      sel.appendChild(o);
+    });
+    var m = document.createElement('option');
+    m.value = '__manual__';
+    m.textContent = '手动填写端点…';
+    sel.appendChild(m);
+    var target = providersList.length ? providersList[0].id : '__manual__';
+    if (savedProv && providerById(savedProv)) target = savedProv;
+    selectProvider(target, {open: false, persist: false});
+  }
+  async function loadProviders(){
+    if (!HAS_SERVER) { setupProviderSelect([], 8); return; }
+    try {
+      var r = await fetch(API_BASE + 'magpie/providers', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-Probe-Token': TOKEN},
+        body: '{}'
+      });
+      var j = await r.json().catch(function(){ return {}; });
+      if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      setupProviderSelect(j.providers || [], j.max_models);
+    } catch (e) {
+      setupProviderSelect([], 8);
+    }
+  }
+
+  /* ---------- routing ---------- */
+  function route(){
+    var ref = location.hash === '#ref';
+    $('#view-probe').hidden = ref;
+    $('#view-ref').hidden = !ref;
+    $('#tab-probe').classList.toggle('active', !ref);
+    $('#tab-ref').classList.toggle('active', ref);
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- rows ---------- */
+  // row id: "protocol" | "protocol:connect" | "protocol::model"
+  function parseRowId(id){
+    var isConnect = /:connect(::|$)/.test(id);
+    var base = id.replace(/:connect/, '');
+    var i = base.indexOf('::');
+    var target = i < 0 ? base : base.slice(0, i);
+    var model = i < 0 ? '' : base.slice(i + 2);
+    var j = target.indexOf(':');
+    var proto = j < 0 ? target : target.slice(0, j);
+    var tool = j < 0 ? '' : target.slice(j + 1);
+    return {target: target, proto: proto, tool: tool, model: model, connect: isConnect};
+  }
+  function rowLabel(id){
+    var r = parseRowId(id);
+    return ((PROTO_META[r.proto] || {}).name || r.proto) +
+      (r.connect ? ' · 协议连通' : '') + (r.model ? ' · ' + r.model : '');
+  }
+  // Server error bodies are JSON. Pull out the human message so the note reads
+  // like "502 · Upstream service temporarily unavailable".
+  function cleanError(raw){
+    if (!raw) return '';
+    var s = String(raw).trim();
+    var parsed = null;
+    try { parsed = JSON.parse(s); } catch (e) {}
+    if (typeof parsed === 'string') return parsed;
+    if (parsed && typeof parsed === 'object') {
+      var e = (parsed.error && typeof parsed.error === 'object') ? parsed.error : parsed;
+      var m = e.message || e.msg || e.detail || (typeof e.error === 'string' ? e.error : '') || e.type || e.code;
+      if (m && typeof m === 'string') return m;
+    }
+    var mm = s.match(/"message"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    if (mm) {
+      try { return JSON.parse('"' + mm[1] + '"'); } catch (e2) { return mm[1]; }
+    }
+    return s;
+  }
+  function noteFor(d){
+    var failed = d.http == null || d.http >= 400 || ['rejected','auth','error'].indexOf(d.verdict) >= 0;
+    var err = d.error ? cleanError(d.error) : '';
+    if (err) {
+      return {text: (failed && d.http ? d.http + ' · ' : '') + err, cls: failed ? ' note-err' : ''};
+    }
+    if (d.result_error) return {text: 'result=' + d.result_error, cls: ' note-err'};
+    if (d.queries && d.queries.length) return {text: d.queries[0], cls: ''};
+    return {text: '', cls: ''};
+  }
+  function reasonFor(d, r){
+    if (!d) {
+      if (r && r.status === 'running') return '正在探测…';
+      if (r && r.status === 'aborted') return '未执行';
+      if (r && r.status === 'pending') return '排队中';
+      return '未测';
+    }
+    if (d.verdict === 'pass') return (d.tool_used || d.tool_type || '工具') + ' 被调用，返回 ' + (d.sources || 0) + ' 条来源';
+    if (d.verdict === 'empty') return '工具被调用，但返回 0 条来源';
+    if (d.verdict === 'not_invoked') return 'HTTP ' + (d.http || 200) + '，但回执没有任何服务端搜索痕迹';
+    if (d.verdict === 'rejected') return '工具或请求被拒绝：HTTP ' + (d.http == null ? '—' : d.http) + ' · ' + trunc(cleanError(d.error), 40);
+    if (d.verdict === 'auth') return 'HTTP ' + (d.http == null ? '—' : d.http) + '，分组或权限不匹配';
+    if (d.verdict === 'error') {
+      var e = cleanError(d.error);
+      return e ? '请求出错：' + trunc(e, 60) : '超时或返回了非 JSON';
+    }
+    if (d.verdict === 'no_model') return '这个协议没有可用模型';
+    return '未测';
+  }
+  function magpieLabel(d){
+    var mp = d && d.magpie;
+    return mp && mp.label ? mp.label : '—';
+  }
+  // xAI's x_search is only meaningful on xAI (grok) models; on any other model
+  // the endpoint usually rejects it or simply never calls it, and it is slow.
+  // This is a hint for the reason text only — the verdict stays whatever the
+  // endpoint returned.
+  function isXaiModel(m){ return /^grok/i.test(String(m || '')); }
+  function xSearchHint(d, r){
+    if (d && d.hint) return d.hint;
+    var tool = (d && (d.tool_type || d.tool_used)) || '';
+    if (tool !== 'x_search') return '';
+    if (!d || d.verdict === 'pass') return '';
+    var model = d.model || (r && r.model) || '';
+    if (isXaiModel(model)) return '';
+    return 'x_search 只对 xAI 模型（grok 系列）有意义' + (model ? '；当前是 ' + model : '');
+  }
+  // Readable sub-row name: model rows show the model, the protocol's own tool
+  // row reads 主探测, and the opt-in x_search row reads x_search (· model).
+  function subRowLabel(id){
+    var p = parseRowId(id);
+    if (p.tool === 'x_search') return 'x_search' + (p.model ? ' · ' + p.model : '');
+    if (p.model) return p.model;
+    return '主探测';
+  }
+  function rowWhy(d, r){
+    var base = reasonFor(d, r);
+    var h = xSearchHint(d, r);
+    return h ? base + ' · ' + h : base;
+  }
+  function rowsForProto(proto){
+    var out = {connect: null, tools: []};
+    order.forEach(function(id){
+      var r = rows.get(id);
+      if (!r) return;
+      var p = parseRowId(id);
+      if (p.proto !== proto) return;
+      if (p.connect || id.indexOf(':connect') >= 0) out.connect = {id: id, r: r};
+      else out.tools.push({id: id, r: r});
+    });
+    return out;
+  }
+  function mainRowFor(rs){
+    var pass = null;
+    rs.tools.forEach(function(t){ if (!pass && t.r.data && t.r.data.verdict === 'pass') pass = t; });
+    return pass || rs.tools[0] || rs.connect;
+  }
+  // The row that is actually in flight (tool row first, then connectivity),
+  // so the column can show 探测中 + a ruler while it waits.
+  function runningRow(rs){
+    var hit = null;
+    rs.tools.forEach(function(t){ if (!hit && t.r && !t.r.data && t.r.status === 'running') hit = t; });
+    if (!hit && rs.connect && rs.connect.r && !rs.connect.r.data && rs.connect.r.status === 'running') hit = rs.connect;
+    return hit;
+  }
+
+  /* ---------- probing progress (v18c · mock C calibrated ruler) ---------- */
+  // The server emits connect_start / start / try_start / try in a row's own
+  // order (rows run concurrently, so events interleave). Progress is derived
+  // from each row's latest index/total, never from arrival order.
+  function stageSecs(r){
+    var t0 = r && (r.stageT0 || r.t0);
+    return t0 ? Math.max(0, (performance.now() - t0) / 1000) : 0;
+  }
+  function progressInfo(main){
+    if (!main || !main.r || main.r.data) return null;
+    var r = main.r;
+    if (r.status !== 'running') return null;
+    var p = parseRowId(main.id);
+    var isConnect = p.connect || main.id.indexOf(':connect') >= 0;
+    var pct, label, tool = '';
+    if (isConnect) {
+      // Connectivity probe is one request: creep within the first segment so
+      // the tool phase (30%) always continues from where it ended.
+      label = '连接端点…';
+      pct = 22 + Math.min(6, Math.floor(stageSecs(r) * 2));
+    } else {
+      var total = Number(r.total) || 1;
+      var idx = Number(r.index) || 1;
+      // A completed candidate (try) advances to idx/total; a fresh try_start
+      // sits at (idx-1)/total. Never goes backwards for late events.
+      var frac = r.lastTry ? (idx / total) : ((idx - 1) / total);
+      pct = Math.round(30 + frac * 64);
+      label = '候选 ' + idx + '/' + total;
+      tool = r.stageTool || (r.tools && r.tools[idx - 1]) || '';
+      pct += Math.min(4, Math.floor(stageSecs(r) * 1.5));
+    }
+    return {pct: Math.max(3, Math.min(96, pct)), label: label, tool: tool, secs: stageSecs(r)};
+  }
+  function paintProgress(){
+    PROBE_TARGETS.forEach(function(proto){
+      var card = $('.pcard[data-proto="' + proto + '"]');
+      if (!card) return;
+      var prog = $('.prog', card);
+      if (!prog) return;
+      var info = progressInfo(runningRow(rowsForProto(proto)));
+      if (!info) { prog.hidden = true; return; }
+      prog.hidden = false;
+      var bar = $('.ruler', prog);
+      if (bar) bar.setAttribute('aria-valuenow', String(info.pct));
+      var fill = bar && $('i', bar);
+      if (fill) fill.style.width = info.pct + '%';
+      var sm = $('.st-main', prog);
+      if (sm) sm.innerHTML = esc(info.label) + (info.tool ? ' · <span class="st-tool">' + esc(info.tool) + '</span>' : '');
+      var st = $('.st-time', prog);
+      if (st) st.textContent = '等待响应 ' + info.secs.toFixed(1) + 's';
+    });
+  }
+  function startTicker(){
+    stopTicker();
+    tickTimer = setInterval(function(){ paintProgress(); if (running) updateSummary(); }, 200);
+  }
+  function stopTicker(){
+    if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+  }
+
+  /* ---------- render: conclusion + cards ---------- */
+  function updateSummary(){
+    var el0 = $('#summary');
+    if (running) {
+      // Mid-run header (mock C): 2/3 协议连通 · 2 已试候选 · 6.4s 已用
+      var cN = 0, triedN = 0;
+      order.forEach(function(id){
+        var rr = rows.get(id); if (!rr) return;
+        var pp = parseRowId(id);
+        if (pp.connect || (rr.data && rr.data.kind === 'connect')) { if (rr.data && rr.data.ok) cN++; return; }
+        if (rr.triesDone) triedN += rr.triesDone.length;
+      });
+      var pTotal = configuredProtocols().length || PROBE_TARGETS.length;
+      var secs = runT0 ? ((performance.now() - runT0) / 1000).toFixed(1) : '0.0';
+      var rp = ['<span class="stat"><b>' + cN + '/' + pTotal + '</b> 协议连通</span>'];
+      if (triedN) rp.push('<span class="stat"><b>' + triedN + '</b> 已试候选</span>');
+      rp.push('<span class="stat"><b>' + secs + 's</b> 已用</span>');
+      el0.innerHTML = rp.join('<span class="sep">·</span>');
+      return;
+    }
+    var done = order.map(function(p){ return rows.get(p); }).filter(function(r){ return r && r.data; });
+    var counts = {}, connects = 0, connectTotal = 0;
+    done.forEach(function(r){
+      if (r.data.kind === 'connect') { connectTotal++; if (r.data.ok) connects++; return; }
+      var v = r.data.verdict || 'error'; counts[v] = (counts[v] || 0) + 1;
+    });
+    var protoTotal = configuredProtocols().length || PROBE_TARGETS.length;
+    var parts = ['<span class="stat"><b>' + connects + '/' + (connectTotal || protoTotal) + '</b> 协议连通</span>'];
+    ['pass','empty','not_invoked','rejected','auth','error','no_model'].forEach(function(v){
+      if (!counts[v]) return;
+      var cls = {pass:'pass', empty:'warn', not_invoked:'other', rejected:'bad', auth:'auth', error:'bad', no_model:'other'}[v];
+      parts.push('<span class="stat ' + cls + '"><b>' + counts[v] + '</b> ' + VERDICT_LABEL[v] + '</span>');
+    });
+    if (confirmedPicks.length) parts.push('<span class="stat">已选 ' + confirmedPicks.length + ' 个模型</span>');
+    $('#summary').innerHTML = parts.join('<span class="sep">·</span>');
+  }
+  function renderConclusion(){
+    var el = $('#verdict-big');
+    var done = order.some(function(id){ var r = rows.get(id); return r && r.data; });
+    var tool = [], allNoModel = true, anyConnectOk = false;
+    order.forEach(function(id){
+      var r = rows.get(id); if (!r || !r.data) return;
+      var p = parseRowId(id);
+      if (p.connect || r.data.kind === 'connect') { if (r.data.ok) anyConnectOk = true; return; }
+      if (p.tool === 'x_search') return; // opt-in optional row does not decide the headline
+      tool.push(r.data);
+      if (r.data.verdict !== 'no_model') allNoModel = false;
+    });
+    var verdict, cls;
+    if (running) { verdict = '探测中…'; cls = 'running'; }
+    else if (!done) { verdict = '尚未探测'; cls = 'idle'; }
+    else if (tool.length && tool.some(function(d){ return d.verdict === 'pass'; })) { verdict = '能原生搜索'; cls = 'pass'; }
+    else if (tool.length && allNoModel) { verdict = '没有可用模型'; cls = 'no_model'; }
+    else if (anyConnectOk) { verdict = '没测到原生搜索'; cls = 'warn'; }
+    else { verdict = '端点协议不通'; cls = 'bad'; }
+    el.textContent = verdict;
+    el.className = 'verdict-big ' + cls;
+    var curProv = activeProvider();
+    $('#endpoint-line').textContent = curProv ? (providerPrimaryUrl(curProv) || '—') : ($('#base').value.trim() || '—');
+    updateSummary();
+  }
+  function renderCards(){
+    PROBE_TARGETS.forEach(function(proto){
+      var card = $('.pcard[data-proto="' + proto + '"]');
+      var moreEl = $('.pc-more', card);
+      var moreLabel = $('.pc-more-label', card);
+      if (!protoConfigured(proto)) {
+        card.className = 'pcard unconfigured';
+        $('.pc-verdict-text', card).textContent = '—';
+        var csubU = $('.pc-csub', card); if (csubU) csubU.textContent = '';
+        $('.pc-verdict', card).classList.remove('long');
+        var rEl = $('.pc-reason', card);
+        rEl.textContent = '该供应商在 Magpie 里没有配置这条协议的地址';
+        rEl.title = rEl.textContent;
+        var clU = $('.pc-connect', card);
+        clU.textContent = '未配置';
+        clU.dataset.state = 'idle';
+        clU.title = clU.textContent;
+        $('.pc-meta', card).textContent = '—';
+        $('.pc-rows', card).innerHTML = '';
+        if (moreEl) moreEl.hidden = true;
+        var pgU = $('.prog', card);
+        if (pgU) pgU.hidden = true;
+        return;
+      }
+      var rs = rowsForProto(proto);
+      var main = mainRowFor(rs);
+      var runRow = runningRow(rs);
+      var display = (main && main.r.data) ? main : (runRow || main);
+      var d = display && display.r.data;
+      var v = d ? d.verdict : null;
+      var stateCls = d ? v : (display ? display.r.status : 'idle');
+      if (stateCls === 'done') stateCls = 'idle';
+      var isSel = !!(selected && parseRowId(selected).proto === proto);
+      var csubEl = $('.pc-csub', card);
+      if (csubEl) {
+        var subBits = [], subModels = [], subX = false;
+        rs.tools.forEach(function(t){
+          var sp = parseRowId(t.id);
+          if (sp.tool === 'x_search') { subX = true; return; }
+          if (sp.model && subModels.indexOf(sp.model) < 0) subModels.push(sp.model);
+        });
+        if (subModels.length) subBits.push(subModels.length + ' 模型');
+        else if (d && d.model && !subX) subBits.push(d.model);
+        if (subX) subBits.push('x_search');
+        csubEl.textContent = subBits.join(' + ');
+      }
+      card.className = 'pcard ' + (stateCls || 'idle') + (isSel ? ' sel' : '');
+
+      // connect line
+      var cl = $('.pc-connect', card);
+      var cd = rs.connect && rs.connect.r.data;
+      if (!cd) { cl.textContent = '未测'; cl.dataset.state = 'idle'; }
+      else if (cd.ok) { cl.textContent = '连通 ✓ ' + (cd.http == null ? '—' : cd.http); cl.dataset.state = 'ok'; }
+      else {
+        cl.textContent = '连通 ✗ ' + (cd.http == null ? '—' : cd.http) + (cleanError(cd.error) ? ' · ' + trunc(cleanError(cd.error), 24) : '');
+        cl.dataset.state = 'bad';
+      }
+      cl.title = cl.textContent;
+
+      // big verdict + reason + meta
+      var vt = $('.pc-verdict-text', card);
+      var vtext = d ? (VERDICT_LABEL[v] || v) : (display && display.r.status === 'running' ? '探测中' : (display && display.r.status === 'aborted' ? '未执行' : '—'));
+      vt.textContent = vtext;
+      $('.pc-verdict', card).classList.toggle('long', vtext.length > 8);
+      var reasonText = reasonFor(d, display);
+      var reasonEl = $('.pc-reason', card);
+      reasonEl.textContent = reasonText;
+      reasonEl.title = reasonText;
+      var meta = [];
+      if (d) {
+        if (d.model) meta.push(d.model);
+        if (d.kind !== 'connect') {
+          meta.push('调用 ' + (d.tool_calls == null ? '—' : d.tool_calls));
+          meta.push('来源 ' + (d.sources == null ? '—' : d.sources));
+        }
+        meta.push(fmtMs(d.elapsed_ms));
+        meta.push('Magpie ' + magpieLabel(d));
+      } else if (display) {
+        if (display.r.model) meta.push(display.r.model);
+        if (display.r.status === 'running' && display.r.index && display.r.total && !parseRowId(display.id).connect) {
+          meta.push('候选 ' + display.r.index + '/' + display.r.total +
+            (display.r.lastTry && display.r.lastTry.verdict ? ' · 上一个 ' + (VERDICT_LABEL[display.r.lastTry.verdict] || display.r.lastTry.verdict) : ''));
+        } else {
+          meta.push(display.r.status === 'running' ? '探测中' : '排队中');
+        }
+      }
+      var mc = $('.pc-meta', card);
+      mc.textContent = meta.length ? meta.join(' · ') : '—';
+      mc.title = (d && d.magpie && d.magpie.why) || mc.textContent;
+
+      // per-model / optional extra rows. Every row is listed in full — no
+      // inner scroll box (the old max-height:92px hid the last x_search rows).
+      var rowsEl = $('.pc-rows', card);
+      if (rs.tools.length > 1) {
+        rowsEl.classList.toggle('many', rs.tools.length > 4);
+        rowsEl.innerHTML = rs.tools.map(function(t){
+          var td = t.r.data;
+          var tv = td ? (VERDICT_LABEL[td.verdict] || td.verdict) : (t.r.status === 'running' ? '探测中' : '排队中');
+          var cls = td ? (VERDICT_CLASS[td.verdict] || 'v-pending') : (t.r.status === 'running' ? 'v-run' : 'v-pending');
+          var label = subRowLabel(t.id);
+          var why = rowWhy(td, t.r);
+          return '<div class="pc-row' + (selected === t.id ? ' sel' : '') + '" data-row="' + esc(t.id) + '"' +
+            ' title="' + esc(label + ' · ' + tv + (why ? ' · ' + why : '') + (td ? ' · Magpie ' + magpieLabel(td) : '')) + '">' +
+            '<span class="pc-row-name">' + esc(label) + '</span>' +
+            '<span class="vb ' + cls + '"><i></i>' + esc(tv) + '</span>' +
+            '<span class="pc-row-why">' + esc(why) + '</span></div>';
+        }).join('');
+      } else { rowsEl.innerHTML = ''; rowsEl.classList.remove('many'); }
+
+      if (moreEl) {
+        moreEl.hidden = !main;
+        if (moreLabel) moreLabel.textContent = isSel ? '证据已展开 ↓' : '查看证据 →';
+      }
+    });
+    paintProgress();
+  }
+
+  /* ---------- detail ---------- */
+  function selectRow(id){
+    selected = id;
+    var selProto = parseRowId(id).proto;
+    $$('.pcard').forEach(function(c){
+      var on = c.dataset.proto === selProto;
+      c.classList.toggle('sel', on);
+      var lbl = c.querySelector('.pc-more-label');
+      if (lbl) lbl.textContent = on ? '证据已展开 ↓' : '查看证据 →';
+    });
+    $$('.pc-row, .pc-connect').forEach(function(el){ el.classList.toggle('sel', el.dataset.row === id); });
+    var r = rows.get(id);
+    renderDetail(r && r.data ? r.data : null);
+  }
+  function renderDetail(d){
+    var el = $('#detail');
+    var hint = $('#evidence-hint');
+    var pillEl = $('#ev-pill');
+    if (!d) {
+      el.classList.remove('show'); el.innerHTML = '';
+      if (pillEl) pillEl.innerHTML = '';
+      hint.hidden = false; hint.removeAttribute('title'); setEvidenceHint(); return;
+    }
+    hint.hidden = false;
+    var isConnect = d.kind === 'connect';
+    var pname = d.protocol_name || (PROTO_META[d.protocol] || {}).name || d.protocol || '—';
+    var vtext = isConnect ? (d.ok ? '通' : '不通') : (VERDICT_LABEL[d.verdict] || d.verdict || '—');
+    hint.textContent = pname + ' · ' + (d.model || '—') + ' · ' + vtext;
+    hint.title = hint.textContent;
+    if (pillEl) {
+      var pv = isConnect ? (d.ok ? 'pass' : 'bad') : (d.verdict || '');
+      var pcls = {pass:'pass', empty:'warn', rejected:'bad', auth:'bad', error:'bad', no_model:'neutral'}[pv] || 'neutral';
+      pillEl.innerHTML = '<span class="pill ' + pcls + '"><i></i>' + esc(isConnect ? vtext : (VERDICT_LABEL[pv] || pv || '—')) + '</span>';
+    }
+
+    function cell(k, v, cls){
+      return '<div class="kv' + (cls ? ' ' + cls : '') + '"><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
+    }
+    var errMsg = d.error ? cleanError(d.error) : '';
+    var cells = [];
+    if (isConnect) {
+      cells.push(cell('层级', '协议连通（无搜索工具）'));
+      cells.push(cell('工具类型', '—'));
+    } else {
+      cells.push(cell('命中工具', esc(d.tool_used || '—')));
+      cells.push(cell('工具类型', (d.tool_kind === 'vendor' ? '厂商专用' : d.tool_kind === 'standard' ? '标准名' : '—') +
+        (d.tool_vendor ? ' <span class="muted">' + esc(d.tool_vendor) + '</span>' : '')));
+      var xsHint = xSearchHint(d, null);
+      if (xsHint) cells.push(cell('提示', '<span class="warn-note">' + esc(xsHint) + '</span>', 'full'));
+    }
+    cells.push(cell('HTTP', esc(d.http == null ? '—' : d.http)));
+    cells.push(cell('耗时', fmtMs(d.elapsed_ms)));
+    cells.push(cell('地址', esc(d.url || '—'), 'wide'));
+    if (!isConnect) {
+      cells.push(cell('调用 / 来源',
+        esc(d.tool_calls == null ? '—' : d.tool_calls) + ' 次 · ' + esc(d.sources == null ? '—' : d.sources) + ' 条来源' +
+        ' <span class="muted">(reported ' + esc(d.reported_requests == null ? '—' : d.reported_requests) + ')</span>'));
+    }
+    if (d.magpie) {
+      cells.push(cell('Magpie', esc(d.magpie.label || '—') +
+        (d.magpie.why ? ' <span class="muted">' + esc(d.magpie.why) + '</span>' : '')));
+    }
+    if (!isConnect) {
+      var q = (d.queries || []).map(function(x){ return '<span class="qchip" title="' + esc(x) + '">' + esc(x) + '</span>'; }).join('');
+      if (!q) q = '<span class="muted">—</span>';
+      cells.push(cell('搜索词', '<div class="chip-list">' + q + '</div>', 'wide'));
+      cells.push(cell('工具 token', esc(d.tool_prompt_tokens == null ? '—' : d.tool_prompt_tokens) +
+        ' <span class="muted">(toolUsePromptTokenCount)</span>'));
+    }
+    if (d.exit != null) cells.push(cell('退出码', esc(d.exit)));
+    cells.push(cell('错误', '<span class="' + (errMsg ? 'err' : '') + '">' + esc(errMsg || '—') + '</span>', 'full'));
+    if (d.result_error) cells.push(cell('result_error', '<span class="err">' + esc(d.result_error) + '</span>', 'full'));
+    if (!isConnect) {
+      if (d.tried && d.tried.length) {
+        cells.push(cell('工具候选（依次尝试，首个 PASS 即止）', '<div class="attempts">' + d.tried.map(function(a){
+          return '<div class="attempt"><span class="a-model">' + esc(a.name || a.tool) + '</span>' +
+            '<span class="tk tk-' + (a.kind === 'vendor' ? 'vendor' : 'standard') + '">' +
+            (a.kind === 'vendor' ? '厂商专用' : '标准名') + '</span>' + badge(a.verdict) +
+            '<span>http ' + esc(a.http) + '</span>' +
+            (a.error ? '<span class="attempt-err">' + esc(a.error) + '</span>' : '') +
+            '<span>' + fmtMs(a.elapsed_ms) + '</span></div>';
+        }).join('') + '</div>', 'full'));
+      } else if (d.attempts && d.attempts.length) {
+        cells.push(cell('尝试记录', '<div class="attempts">' + d.attempts.map(function(a){
+          return '<div class="attempt"><span class="a-model">' + esc(a.model) + '</span>' + badge(a.verdict) +
+            '<span>http ' + esc(a.http) + '</span><span>调用 ' + esc(a.calls) + '</span><span>来源 ' + esc(a.results) + '</span><span>' + fmtMs(a.elapsed_ms) + '</span></div>';
+        }).join('') + '</div>', 'full'));
+      }
+      cells.push(cell('回答片段', '<div class="ev-quote">' + esc(d.text || '（空）') + '</div>', 'full'));
+    }
+    el.innerHTML = '<div class="ev-body">' + cells.join('') + '</div>';
+    el.classList.add('show');
+  }
+
+  /* ---------- run ---------- */
+  function setRunningUI(on){
+    running = on;
+    $('#run').hidden = on;
+    $('#run').disabled = on;
+    $('#run').textContent = RUN_LABEL;
+    $('#stop').hidden = !on;
+    $('#export').disabled = on || !order.some(function(p){ var r = rows.get(p); return r && r.data; });
+  }
+  function startRun(rowIds, pickCount){
+    runPickCount = pickCount || 0;
+    runT0 = performance.now();
+    rows = new Map();
+    order = rowIds.slice();
+    selected = null;
+    exitCode = undefined;
+    keyMask = '';
+    modelCount = null;
+    rowIds.forEach(function(p){ rows.set(p, {proto:p, status:'pending', data:null}); });
+    $('#detail').classList.remove('show');
+    $('#detail').innerHTML = '';
+    $('#evidence-hint').hidden = false;
+    setEvidenceHint();
+    $('#empty-hint').hidden = true;
+    $('#summary').innerHTML = '';
+    $('#res-sub').textContent = '排队 ' + rowIds.length + ' 项 · 获取模型列表…';
+    setRunningUI(true);
+    startTicker();
+    renderConclusion();
+    renderCards();
+  }
+  function ensureRow(rid){
+    var r = rows.get(rid);
+    if (!r) {
+      r = {proto: rid, status: 'pending', data: null};
+      rows.set(rid, r);
+      if (order.indexOf(rid) < 0) order.push(rid);
+    }
+    return r;
+  }
+  // Probe rows run concurrently, so events for different rows can arrive in
+  // any order (a result may land before another row's start). Everything is
+  // keyed by row id, and a late start/try never rolls a finished row back.
+  function beginStage(r, ev){
+    var now = performance.now();
+    if (!r.data) r.status = 'running';
+    if (!r.t0) r.t0 = now;
+    if (ev.stage != null) r.stage = String(ev.stage);
+    if (ev.index != null) r.index = ev.index;
+    if (ev.total != null) r.total = ev.total;
+    if (ev.tool) r.stageTool = ev.tool;
+    if (ev.protocol) r.protocol = ev.protocol;
+    r.stageT0 = now;
+  }
+  function handleEvent(ev){
+    if (!ev || !ev.event) return;
+    if (ev.event === 'models') {
+      modelCount = ev.count;
+      var pickedN = (ev.picked != null) ? ev.picked : runPickCount;
+      $('#res-sub').textContent = pickedN > 0
+        ? ('已选 ' + pickedN + ' 个模型 · 开始探测…')
+        : '每个协议自动选 1 个模型 · 开始探测…';
+      renderConclusion();
+      return;
+    }
+    if (ev.event === 'connect_start') {
+      var crid = ev.row || (ev.protocol + ':connect');
+      var cr = ensureRow(crid);
+      beginStage(cr, ev);
+      if (ev.model) { cr.model = ev.model; cr.tries = [ev.model]; }
+      renderCards();
+      return;
+    }
+    if (ev.event === 'start') {
+      var rid = ev.row || ev.protocol;
+      var r = ensureRow(rid);
+      if (ev.models && ev.models.length) { r.tries = ev.models; r.model = ev.models[0]; }
+      if (ev.tools) r.tools = ev.tools;
+      beginStage(r, ev);
+      renderCards();
+      var rp = parseRowId(rid);
+      $('#res-sub').textContent = '正在探测 ' + rowLabel(rid) + ((rp.model || !(ev.models || []).length) ? '' : ' · ' + (ev.models || []).join(' / '));
+      return;
+    }
+    if (ev.event === 'try_start') {
+      var trid = ev.row || ev.protocol;
+      var tr = ensureRow(trid);
+      beginStage(tr, ev);
+      renderCards();
+      return;
+    }
+    if (ev.event === 'try') {
+      var yrid = ev.row || ev.protocol;
+      var yr = ensureRow(yrid);
+      var attempt = {
+        tool: ev.tool, kind: ev.kind, http: ev.http, verdict: ev.verdict,
+        index: ev.index, total: ev.total, elapsed_ms: ev.elapsed_ms
+      };
+      yr.lastTry = attempt;
+      if (!yr.triesDone) yr.triesDone = [];
+      yr.triesDone.push(attempt);
+      if (!yr.data && ev.stage != null) yr.stage = ev.stage;
+      if (ev.index != null) yr.index = ev.index;
+      if (ev.total != null) yr.total = ev.total;
+      renderCards();
+      return;
+    }
+    if (ev.event === 'connect' || ev.event === 'result') {
+      var rid2 = ev.row || ev.protocol;
+      var rr = ensureRow(rid2);
+      rr.status = 'done';
+      rr.data = ev.data || {};
+      if (ev.event === 'connect') rr.data.kind = 'connect';
+      if (ev.protocol) rr.protocol = ev.protocol;
+      rr.wall = rr.t0 ? Math.round(performance.now() - rr.t0) : (rr.data.elapsed_ms || 0);
+      renderCards();
+      renderConclusion();
+      if (!selected && ev.event === 'result') selectRow(rid2);
+      return;
+    }
+    if (ev.event === 'done') {
+      exitCode = ev.exit;
+      keyMask = ev.key || '';
+      if (ev.models != null) modelCount = ev.models;
+      return;
+    }
+    if (ev.event === 'error') {
+      setMsg('探测服务出错：' + (ev.message || '未知错误'), 'err');
+      return;
+    }
+  }
+  function finishRun(error){
+    setRunningUI(false);
+    stopTicker();
+    abortCtrl = null;
+    order.forEach(function(p){
+      var r = rows.get(p);
+      if (r && (r.status === 'pending' || r.status === 'running')) { r.status = 'aborted'; }
+    });
+    if (error === 'aborted') {
+      $('#res-sub').textContent = '已停止';
+      setMsg('已停止本次探测。', '');
+    } else if (error) {
+      $('#res-sub').textContent = '失败';
+      setMsg('请求失败：' + error, 'err');
+    } else {
+      $('#res-sub').textContent = '完成 · 退出码 ' + exitCode + (keyMask ? ' · key ' + keyMask : '');
+      if (exitCode === 0) setMsg('全部通过：工具被调用，并且返回了来源。', 'ok');
+      else if (exitCode === 10) setMsg('有协议返回 EMPTY：工具被调用了，但没有拿到结果。', '');
+      else if (exitCode === 11) setMsg('有协议返回 NOT_INVOKED：HTTP 200，但没有任何搜索痕迹。', '');
+    }
+    renderCards();
+    renderConclusion();
+    $('#export').disabled = !order.some(function(p){ var r = rows.get(p); return r && r.data; });
+    saveLastRun();
+  }
+  async function runProbe(){
+    if (running) return;
+    if (!HAS_SERVER) {
+      setMsg('未连接到本地探测服务。请运行 python3 search_probe.py --ui（或在 Magpie 插件页打开）启动应用。', 'err');
+      return;
+    }
+    var prov = activeProvider();
+    var protocols = selectedTargets();
+    var picks = pickedModels();
+    var manualModel = $('#model').value.trim();
+    var prompt = $('#prompt').value.trim() || PROMPT_DEFAULT;
+    var timeout = Number($('#timeout').value) || 120;
+    var strictModel = $('#strict').checked;
+    var payload;
+    if (prov) {
+      if (!protocols.length) { setMsg('这个供应商在 Magpie 里没有配置可探测的协议地址', 'err'); return; }
+      // Provider mode: the server reads key + protocol URLs from Magpie.
+      payload = {
+        provider: prov.id,
+        protocols: protocols,
+        prompt: prompt,
+        timeout: timeout,
+        strict_model: strictModel
+      };
+      if (picks.length) payload.models = picks;
+      else payload.model = manualModel;
+    } else {
+      var base = $('#base').value.trim();
+      var key = $('#key').value.trim();
+      if (!base) { setMsg('请填写端点 Base URL。', 'err'); $('#base').focus(); return; }
+      if (!key) { setMsg('请填写 API Key。', 'err'); $('#key').focus(); return; }
+      if (!protocols.length) { setMsg('至少勾选一个搜索工具。', 'err'); return; }
+      payload = {
+        base_url: base,
+        key: key,
+        protocols: protocols,
+        // Ticked model list wins; otherwise the advanced single-model input (if any).
+        model: picks.length ? '' : manualModel,
+        prompt: prompt,
+        timeout: timeout,
+        strict_model: strictModel
+      };
+      if (picks.length) payload.models = picks;
+    }
+    var rowIds = [];
+    // ① 协议连通 rows always come first (one per protocol, no tools).
+    protocols.forEach(function(t){
+      if (t === X_SEARCH_TARGET) return; // opt-in tool target has no connect row
+      rowIds.push(t + ':connect');
+    });
+    // ② 搜索工具 rows: per model when models are ticked, else one per protocol.
+    // x_search stays a single row per run (it only works on xAI models, so
+    // probing it once per ticked model would waste minutes on models that can
+    // never call it). It uses a ticked grok model when there is one, else the
+    // first ticked model — and the row says so.
+    if (picks.length) {
+      picks.forEach(function(m){
+        protocols.forEach(function(t){
+          if (t === X_SEARCH_TARGET) return;
+          rowIds.push(t + '::' + m);
+        });
+      });
+      if (protocols.indexOf(X_SEARCH_TARGET) >= 0) {
+        var xm = picks.filter(function(m){ return /^grok/i.test(m); })[0] || picks[0];
+        rowIds.push(X_SEARCH_TARGET + '::' + xm);
+      }
+    } else {
+      protocols.forEach(function(t){ rowIds.push(t); });
+    }
+    persist();
+    startRun(rowIds, picks.length);
+    setMsg('');
+    abortCtrl = new AbortController();
+    try {
+      var resp = await fetch(API_BASE + 'probe', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-Probe-Token': TOKEN},
+        body: JSON.stringify(payload),
+        signal: abortCtrl.signal
+      });
+      if (!resp.ok) {
+        var j = await resp.json().catch(function(){ return {}; });
+        throw new Error(j.error || ('HTTP ' + resp.status));
+      }
+      var reader = resp.body.getReader();
+      var dec = new TextDecoder();
+      var buf = '';
+      for (;;) {
+        var chunk = await reader.read();
+        if (chunk.done) break;
+        buf += dec.decode(chunk.value, {stream: true});
+        var i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          var line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (line) handleEvent(JSON.parse(line));
+        }
+      }
+      if (buf.trim()) handleEvent(JSON.parse(buf));
+      finishRun(null);
+    } catch (err) {
+      if (err && err.name === 'AbortError') finishRun('aborted');
+      else finishRun((err && err.message) || String(err));
+    }
+  }
+
+  async function getModels(){
+    if (!HAS_SERVER) {
+      setMsg('未连接到本地探测服务。请运行 python3 search_probe.py --ui（或在 Magpie 插件页打开）启动应用。', 'err');
+      return;
+    }
+    var prov = activeProvider();
+    var body;
+    if (prov) {
+      body = {provider: prov.id, timeout: Number($('#timeout').value) || 120};
+    } else {
+      var base = $('#base').value.trim(), key = $('#key').value.trim();
+      if (!base || !key) { setMsg('先填写端点与 API Key，再获取模型。', 'err'); return; }
+      body = {base_url: base, key: key, timeout: Number($('#timeout').value) || 120};
+    }
+    var btn = $('#get-models');
+    btn.disabled = true; btn.textContent = '获取中…';
+    try {
+      var resp = await fetch(API_BASE + 'models', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-Probe-Token': TOKEN},
+        body: JSON.stringify(body)
+      });
+      var j = await resp.json().catch(function(){ return {}; });
+      if (!resp.ok) throw new Error(j.error || ('HTTP ' + resp.status));
+      var ids = j.models || [];
+      fillModels(ids);
+      if (ids.length) openPicker();
+      var picks = Object.keys(j.picks || {}).filter(function(k){ return j.picks[k]; }).map(function(k){ return k + ' → ' + j.picks[k]; }).join(' · ');
+      if (ids.length && j.source === 'cache') setMsg('端点未返回列表，沿用 Magpie 缓存的 ' + ids.length + ' 个模型', 'ok');
+      else if (ids.length) setMsg('获取到 ' + ids.length + ' 个模型，勾选后点「确定」' + (ids.length > maxModels ? ' · 一次最多测 ' + maxModels + ' 个' : '') + (picks ? ' · 自动选择：' + picks : ''), 'ok');
+      else setMsg('模型列表为空：检查端点是否提供 /models，或这个 key 是否有权限。', 'err');
+    } catch (e) {
+      setMsg('获取模型失败：' + ((e && e.message) || e), 'err');
+    } finally {
+      btn.disabled = false; btn.textContent = '获取模型';
+    }
+  }
+
+  /* ---------- export / clear ---------- */
+  function exportJson(){
+    var prov = activeProvider();
+    var out = {
+      exported_at: new Date().toISOString(),
+      base_url: prov ? providerPrimaryUrl(prov) : $('#base').value.trim(),
+      exit: exitCode,
+      results: order.map(function(p){ var r = rows.get(p); return r && r.data ? r.data : null; }).filter(Boolean)
+    };
+    if (prov) out.provider = prov.id;
+    var blob = new Blob([JSON.stringify(out, null, 2)], {type: 'application/json'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'search-probe-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function clearResults(){
+    if (running) return;
+    stopTicker();
+    runT0 = 0;
+    rows = new Map(); order = []; selected = null; exitCode = undefined; keyMask = ''; modelCount = null; runPickCount = 0;
+    $('#detail').classList.remove('show'); $('#detail').innerHTML = '';
+    var evPill = $('#ev-pill'); if (evPill) evPill.innerHTML = '';
+    $('#evidence-hint').hidden = false;
+    setEvidenceHint();
+    $('#empty-hint').hidden = false;
+    $('#summary').innerHTML = '';
+    $('#res-sub').textContent = '尚未运行';
+    $('#export').disabled = true;
+    setMsg('');
+    clearLastRun();
+    renderConclusion();
+    renderCards();
+  }
+
+  /* ---------- connectivity ---------- */
+  function setOnline(){
+    var s = $('#svc-status');
+    s.className = 'status on';
+    $('#svc-text').textContent = '本地服务 · 已连接';
+  }
+  function setOffline(){
+    var s = $('#svc-status');
+    s.className = 'status off';
+    $('#svc-text').textContent = '未连接本地服务';
+    setMsg('当前页面是直接打开的静态文件，无法执行探测。请运行 python3 search_probe.py --ui（或在 Magpie 插件页打开）启动应用；协议参考与 Agent 参考仍可阅读。', 'err');
+  }
+  async function ping(){
+    if (!HAS_SERVER) { setOffline(); return; }
+    try {
+      var r = await fetch(API_BASE + 'ping', {method:'POST', headers:{'X-Probe-Token': TOKEN}});
+      var j = await r.json().catch(function(){ return {}; });
+      if (r.ok && j.ok) setOnline(); else setOffline();
+    } catch (e) { setOffline(); }
+  }
+
+  /* ---------- MCP · Gemini Web Search panel ---------- */
+  var mcpData = null;            // provider summaries; keys never arrive here
+  var mcpLoaded = false;
+  function setMcpMsg(text, cls){
+    var m = $('#mcp-msg');
+    m.textContent = text || '';
+    m.className = 'msg' + (cls ? ' ' + cls : '');
+  }
+  function mcpHost(url){
+    try { return new URL(url).host; } catch (e) { return url || '—'; }
+  }
+  function fmtCurrent(cur){
+    if (!cur || !cur.exists) return 'gemini-web-search · 未配置';
+    var agents = (cur.agents && cur.agents.length) ? cur.agents.join('、') : '未授权客户端';
+    var env = cur.env || {};
+    return 'gemini-web-search · 给 ' + agents + ' · ' +
+      (env.GEMINI_MODEL || '?') + ' @ ' + mcpHost(env.GEMINI_BASE_URL || '');
+  }
+  async function loadMcpProviders(){
+    if (!HAS_SERVER) { setMcpMsg('未连接本地服务。', 'err'); return; }
+    setMcpMsg('读取 Magpie 配置…');
+    try {
+      var r = await fetch(API_BASE + 'mcp/providers', {method:'POST', headers:{'X-Probe-Token': TOKEN}});
+      var j = await r.json();
+      if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      mcpData = j;
+      mcpLoaded = true;
+      $('#mcp-status').textContent = fmtCurrent(j.current);
+      var sel = $('#mcp-provider');
+      sel.innerHTML = '';
+      (j.providers || []).forEach(function(p){
+        var o = document.createElement('option');
+        o.value = p.id;
+        o.textContent = p.name + '（' + mcpHost(p.gemini) + '）' + (p.off ? ' · 已关闭' : '');
+        sel.appendChild(o);
+      });
+      var manual = document.createElement('option');
+      manual.value = '__manual__';
+      manual.textContent = '手动填写';
+      sel.appendChild(manual);
+      if ((j.providers || []).length) applyMcpProvider(j.providers[0].id);
+      else applyMcpProvider('__manual__');
+      setMcpMsg('');
+    } catch (e) {
+      setMcpMsg('读取失败：' + ((e && e.message) || e), 'err');
+    }
+  }
+  function applyMcpProvider(id){
+    var p = (mcpData && mcpData.providers || []).filter(function(x){ return x.id === id; })[0];
+    var manual = !p;
+    $('#mcp-model-field').hidden = manual;
+    $('#mcp-key-hint').hidden = manual;
+    $('#mcp-manual').hidden = !manual;
+    if (manual) {
+      $('#mcp-key-hint').textContent = '';
+      setMcpMsg('');
+      return;
+    }
+    var models = p.models || [];
+    var ms = $('#mcp-model');
+    ms.innerHTML = '';
+    models.forEach(function(m){
+      var o = document.createElement('option'); o.value = m; o.textContent = m; ms.appendChild(o);
+    });
+    $('#mcp-model-field').hidden = models.length === 0;
+    $('#mcp-key-hint').hidden = !p.hasKey;
+    $('#mcp-key-hint').textContent = p.hasKey
+      ? 'API Key: ' + (p.keyMask || '已存在于 Magpie') + '（来自 Magpie，仅掩码）'
+      : '该供应商没有存 key，请在手动填写里输入。';
+    setMcpMsg('');
+  }
+  function mcpPayload(){
+    var id = $('#mcp-provider').value;
+    if (!id || id === '__manual__') {
+      return {
+        base_url: $('#mcp-base').value.trim(),
+        model: ($('#mcp-model-manual').value || $('#mcp-model').value || '').trim(),
+        key: $('#mcp-key').value.trim()
+      };
+    }
+    var out = {provider: id};
+    var model = $('#mcp-model').value.trim();
+    if (model) out.model = model;
+    var key = $('#mcp-key').value.trim();   // manual override, optional
+    if (key) out.key = key;
+    return out;
+  }
+  async function saveMcp(){
+    var body = mcpPayload();
+    if (body.provider && !body.key && $('#mcp-key').value.trim()) body.key = $('#mcp-key').value.trim();
+    setMcpMsg('写入中…');
+    try {
+      var r = await fetch(API_BASE + 'mcp/configure', {
+        method:'POST', headers:{'Content-Type':'application/json','X-Probe-Token':TOKEN},
+        body: JSON.stringify(body)
+      });
+      var j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      $('#mcp-status').textContent = fmtCurrent(j.current);
+      setMcpMsg('已写入 Gemini Web Search MCP 配置。', 'ok');
+    } catch (e) {
+      setMcpMsg('写入失败：' + ((e && e.message) || e), 'err');
+    }
+  }
+  async function testMcp(){
+    var body = mcpPayload();
+    setMcpMsg('测试中…');
+    $('#mcp-last').textContent = '';
+    try {
+      var r = await fetch(API_BASE + 'mcp/test', {
+        method:'POST', headers:{'Content-Type':'application/json','X-Probe-Token':TOKEN},
+        body: JSON.stringify(body)
+      });
+      var j = await r.json();
+      var kind = j.kind || (j.ok ? 'pass' : 'OTHER');
+      var srcCount = 0, first = '';
+      if (j.text) {
+        var lines = j.text.split('\n');
+        var inSources = false;
+        lines.forEach(function(line){
+          if (line.trim() === 'Sources:') { inSources = true; return; }
+          if (inSources && /^\[\d+\]\s/.test(line.trim())) {
+            srcCount++;
+            if (!first) first = line.trim().replace(/^\[\d+\]\s*/, '').slice(0, 90);
+          }
+        });
+      }
+      var label = kind === 'pass' ? 'PASS' : kind;
+      $('#mcp-last').textContent = '上次测试：' + label +
+        (srcCount ? ' · Sources ' + srcCount : '') + (first ? ' · ' + first : '');
+      if (kind === 'pass') setMcpMsg('PASS · 工具执行并返回来源。', 'ok');
+      else setMcpMsg(label + (j.text ? ' · ' + j.text.split('\n')[0].slice(0, 160) : ''), 'err');
+    } catch (e) {
+      setMcpMsg('测试失败：' + ((e && e.message) || e), 'err');
+      $('#mcp-last').textContent = '上次测试：ERROR';
+    }
+  }
+
+  /* ---------- wire up ---------- */
+  restore();
+  if (!$('#prompt').value) $('#prompt').value = PROMPT_DEFAULT;
+  route();
+  ping();
+  renderConclusion();
+  renderCards();
+  restoreLastRun();
+  loadProviders();
+
+  window.addEventListener('hashchange', route);
+  $('#prov-select').addEventListener('change', function(){
+    if (running) { this.value = currentProvId; return; }
+    selectProvider(this.value, {open: true, persist: true, reset: true});
+  });
+  $('#model-choices').addEventListener('change', function(e){
+    var cb = e.target;
+    if (!cb || cb.type !== 'checkbox') return;
+    if (cb.checked) {
+      if (!draftPicks.has(cb.value) && draftPicks.size >= maxModels) {
+        cb.checked = false;
+        setPickHint('一次最多测 ' + maxModels + ' 个模型', true);
+        return;
+      }
+      draftPicks.add(cb.value);
+    } else {
+      draftPicks.delete(cb.value);
+    }
+    updatePickerUI();
+  });
+  $('#models-all').addEventListener('click', pickAll);
+  $('#models-none').addEventListener('click', pickNone);
+  $('#model-ok').addEventListener('click', confirmPicks);
+  $('#model-cancel').addEventListener('click', closePicker);
+  $('#model-picker-btn').addEventListener('click', function(){
+    var pop = $('#model-picker');
+    if (pop.hidden) openPicker();
+    else closePicker();
+  });
+  $('#adv-toggle').addEventListener('click', function(){
+    var pop = $('#adv-pop');
+    var willOpen = pop.hidden;
+    if (willOpen) {
+      closePicker();
+      placePopover(pop, this);
+    } else {
+      $('#model-picker').hidden = true; $('#model-picker-btn').setAttribute('aria-expanded', 'false');
+    }
+    pop.hidden = !willOpen;
+    this.setAttribute('aria-expanded', String(willOpen));
+  });
+  $$('.shape-btn').forEach(function(btn){
+    btn.addEventListener('click', function(e){
+      e.stopPropagation();
+      var card = btn.closest('.pcard');
+      var open = !card.classList.contains('pop-open');
+      $$('.pcard').forEach(function(c){ c.classList.remove('pop-open'); $('.shape-btn', c).setAttribute('aria-expanded', 'false'); });
+      card.classList.toggle('pop-open', open);
+      btn.setAttribute('aria-expanded', String(open));
+    });
+  });
+  document.addEventListener('click', function(e){
+    if (!e.target.closest('.pcard')) $$('.pcard').forEach(function(c){ c.classList.remove('pop-open'); $('.shape-btn', c).setAttribute('aria-expanded', 'false'); });
+    if (!e.target.closest('#model-picker') && !e.target.closest('#model-picker-btn')) {
+      if (!$('#model-picker').hidden) closePicker();
+    }
+    if (!e.target.closest('#adv-pop') && !e.target.closest('#adv-toggle')) { $('#adv-pop').hidden = true; $('#adv-toggle').setAttribute('aria-expanded', 'false'); }
+  });
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape') {
+      $$('.pcard').forEach(function(c){ c.classList.remove('pop-open'); $('.shape-btn', c).setAttribute('aria-expanded', 'false'); });
+      if (!$('#model-picker').hidden) closePicker(); else $('#model-picker').hidden = true;
+      $('#adv-pop').hidden = true;
+      $('#mcp-panel').classList.remove('open'); $('#mcp-panel').setAttribute('aria-hidden', 'true'); $('#mcp-panel').inert = true;
+      $('#mcp-toggle').setAttribute('aria-expanded', 'false');
+    }
+  });
+  $$('.pcard').forEach(function(card){
+    card.addEventListener('click', function(e){
+      if (e.target.closest('.shape-btn') || e.target.closest('.proto-pop')) return;
+      if (!protoConfigured(card.dataset.proto)) return;
+      var sub = e.target.closest('.pc-row, .pc-connect');
+      if (sub) { selectRow(sub.dataset.row); return; }
+      var rs = rowsForProto(card.dataset.proto);
+      var main = mainRowFor(rs);
+      if (main) selectRow(main.id);
+    });
+  });
+  ['base','x-search','model','prompt','timeout','strict'].forEach(function(id){
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('change', persist);
+  });
+  $('#base').addEventListener('input', function(){ if (!isProviderMode()) $('#endpoint-line').textContent = this.value.trim() || '—'; });
+  $('#toggle-key').addEventListener('click', function(){
+    var k = $('#key');
+    var show = k.type === 'password';
+    k.type = show ? 'text' : 'password';
+    this.textContent = show ? '隐藏' : '显示';
+  });
+  function setMcpOpen(open){
+    var panel = $('#mcp-panel');
+    // Closed drawer: inert so its controls are not focusable while aria-hidden.
+    panel.classList.toggle('open', open);
+    panel.setAttribute('aria-hidden', String(!open));
+    panel.inert = !open;
+    $('#mcp-toggle').setAttribute('aria-expanded', String(open));
+    if (open && !mcpLoaded) loadMcpProviders();
+    if (!open && panel.contains(document.activeElement)) $('#mcp-toggle').focus();
+  }
+  $('#mcp-toggle').addEventListener('click', function(){ setMcpOpen(!$('#mcp-panel').classList.contains('open')); });
+  $('#mcp-close').addEventListener('click', function(){ setMcpOpen(false); });
+  $('#mcp-provider').addEventListener('change', function(){ applyMcpProvider(this.value); });
+  $('#mcp-save').addEventListener('click', saveMcp);
+  $('#mcp-test').addEventListener('click', testMcp);
+  $('#run').addEventListener('click', runProbe);
+  $('#stop').addEventListener('click', function(){ if (abortCtrl) abortCtrl.abort(); });
+  $('#get-models').addEventListener('click', getModels);
+  $('#export').addEventListener('click', exportJson);
+  $('#clear').addEventListener('click', clearResults);
+  $('#base').addEventListener('keydown', function(e){ if (e.key === 'Enter') $('#key').focus(); });
+  $('#key').addEventListener('keydown', function(e){ if (e.key === 'Enter') runProbe(); });
+  document.addEventListener('keydown', function(e){
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !$('#view-probe').hidden) { e.preventDefault(); runProbe(); }
+  });
+})();
+</script>
+</body>
+</html>

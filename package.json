@@ -1,0 +1,58 @@
+{
+  "name": "magpie-search-probe",
+  "version": "0.2.0",
+  "description": "Probe API endpoints for native web search over official protocols, as a Magpie page",
+  "type": "module",
+  "main": "index.mjs",
+  "files": [
+    "index.mjs",
+    "page",
+    "ui.html",
+    "agents.html",
+    "app.css",
+    "theme.js",
+    "search_probe.py",
+    "gemini_web_search_mcp.py",
+    "README.md"
+  ],
+  "scripts": {
+    "check": "node --check index.mjs && node --check page/boot.js && node --check theme.js && node --input-type=module -e \"import { spawnSync } from 'node:child_process'; import { resolvePython } from './index.mjs'; const p = resolvePython(); const r = spawnSync(p.cmd, [...p.pre, '-m', 'py_compile', 'search_probe.py', 'gemini_web_search_mcp.py'], { stdio: 'inherit', windowsHide: true }); process.exit(r.status ?? 1);\"",
+    "test": "node tests/ui_e2e.mjs"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-page",
+    "magpie-plugin",
+    "web-search",
+    "probe"
+  ],
+  "engines": {
+    "magpie": ">=0.1.6650"
+  },
+  "license": "MIT",
+  "magpie": {
+    "name": "协议探测",
+    "summary": {
+      "en": "Check whether an API endpoint really executes native web search, by official protocol, inside a Magpie page.",
+      "zh": "在 Magpie 页面里按官方协议探测一个 API 端点是否真的执行了原生 Web Search。"
+    },
+    "page": {
+      "title": "Protocol probe",
+      "titles": {
+        "en": "Protocol probe",
+        "zh": "协议探测",
+        "zh-TW": "協議探測"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 17891,
+        "option": "port"
+      }
+    },
+    "options": {
+      "port": 17891
+    },
+    "permissions": []
+  }
+}
