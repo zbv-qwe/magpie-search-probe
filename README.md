@@ -37,8 +37,8 @@
 这是一个 **Magpie 社区 page 插件**：侧栏 Plugins 分组里会出现「协议探测」页面，点开就在 Magpie 内嵌 iframe 里用，界面吃 Magpie 的主题变量，不再是独立网页的样子。
 
 ```bash
-# 从 GitHub 安装（任意平台；把 <owner>/<repo> 换成实际仓库，Magpie 同步也会带上它）
-magpie plugin add github:<owner>/repo
+# 从 GitHub 安装（任意平台，Magpie 同步也会带上它）
+magpie plugin add github:zbv-qwe/magpie-search-probe
 
 # 或从本地目录安装（路径换成你本机的项目目录）
 magpie plugin add <项目目录>
