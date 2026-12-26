@@ -133,6 +133,17 @@ button{font:inherit;color:inherit}
   margin-top:-2px;font-family:var(--mono);font-size:12px;color:var(--text-3);line-height:1.5;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
+/* v20: key switch + Magpie sync */
+.krow{display:flex;align-items:center;gap:8px;min-width:0;margin-top:-4px}
+.krow #key-select{
+  width:auto;max-width:170px;height:24px;padding:0 7px;font-family:var(--mono);font-size:11px;
+  border:1px solid var(--line);border-radius:99px;background:var(--surface);color:var(--text-2);
+  cursor:pointer;flex:0 1 auto;
+}
+.krow #key-select:hover{border-color:var(--line-strong)}
+.krow #prov-refresh{font-size:11px;color:var(--text-3);flex:0 0 auto}
+.krow #prov-refresh:hover{color:var(--accent)}
+.ksync{font-family:var(--mono);font-size:11px;color:var(--text-3);margin-left:auto;white-space:nowrap;flex:0 0 auto}
 .u-field{display:flex;flex-direction:column;gap:3px;min-width:0;position:relative;font-size:11px}
 .u-field > .u-k{font-size:12px;color:var(--text-3);letter-spacing:.04em}
 .u-field input[type=text],.u-field input[type=password]{height:30px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:0 2px;font-family:var(--mono);font-size:12px;color:var(--text);width:100%}
@@ -286,6 +297,7 @@ button{font:inherit;color:inherit}
 .pc-row.sel::before{content:"";position:absolute;left:0;top:-1px;bottom:-1px;width:2px;background:var(--accent)}
 .pc-row-name{font-family:var(--mono);font-size:11px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;line-height:1.5}
 .pc-row.sel .pc-row-name{color:var(--accent);font-weight:600}
+.pc-row-cache{font-family:var(--mono);font-size:10px;color:var(--text-3);white-space:nowrap;line-height:1.5}
 .pc-row .vb{font-size:10px;height:18px;padding:0 7px}
 .pc-row-why{grid-column:1 / -1;font-size:11px;color:var(--text-3);line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .pc-rows.many .pc-row{padding:4px 4px 4px 8px}
@@ -369,7 +381,7 @@ button{font:inherit;color:inherit}
 .msg.ok{color:var(--text-2)}
 .msg-row{
   flex:0 0 auto;font-size:12px;padding:3px 0 0;max-width:100%;width:100%;margin:0;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
 .cmdbar{
   position:relative;z-index:20;flex:0 0 44px;height:44px;display:flex;align-items:center;gap:20px;
@@ -404,6 +416,7 @@ textarea{height:auto;padding:7px 9px;resize:vertical;min-height:46px;font-size:1
 .check{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--text-2);cursor:pointer}
 .check input{accent-color:var(--accent);margin:1px 0 0;width:14px;height:14px;flex:0 0 auto}
 .x-search-hint{font-size:12px;line-height:1.55;padding-left:22px;margin-top:-4px}
+.force-hint{font-size:11px;line-height:1.5;padding-left:22px;margin-top:-4px}
 
 /* ---------- buttons (popovers / MCP) ---------- */
 .btn{

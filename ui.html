@@ -58,6 +58,11 @@
           </span>
         </label>
         <div id="prov-info" class="prov-info" hidden></div>
+        <div id="prov-tools" class="krow" hidden>
+          <select id="key-select" aria-label="切换 Key" title="切换 Key" hidden></select>
+          <button type="button" class="tlink" id="prov-refresh" title="重新读取 Magpie 的 providers.json（key / 模型列表）">刷新供应商</button>
+          <span class="ksync" id="prov-sync"></span>
+        </div>
 
         <div class="mrow">
           <button type="button" class="chip-btn" id="model-picker-btn" hidden>选择模型 ▾</button>
@@ -236,6 +241,8 @@
       <input type="number" id="timeout" min="5" max="900" step="5" value="120">
     </label>
     <label class="check"><input type="checkbox" id="strict"> 找不到原生模型时不回退</label>
+    <label class="check"><input type="checkbox" id="force"> 忽略已测记录，全部重测</label>
+    <div class="hint force-hint">同一端点 + key + 模型 + 协议已测过则直接复用；勾选后跳过缓存重新发请求。</div>
   </div>
   <datalist id="model-datalist"></datalist>
 
@@ -464,6 +471,12 @@
   var modelList = [];
   var confirmedPicks = [];
   var draftPicks = new Set();
+  // v20: per-provider selected key id (Magpie key fingerprint) + last sync time.
+  var selectedKeyId = '';
+  var providersAt = null;      // epoch seconds from /api/magpie/providers
+  var modelsSource = '';       // 'magpie' | 'network' | 'cache' | ''
+  var runCached = 0;
+  var runFresh = 0;
 
   function esc(v){
     return String(v == null ? '' : v)
@@ -480,6 +493,18 @@
     var m = $('#form-msg');
     m.textContent = text || '';
     m.className = 'msg msg-row' + (cls ? ' ' + cls : '');
+    if (text) m.title = text; else m.removeAttribute('title');
+  }
+  function pad2(n){ return (n < 10 ? '0' : '') + n; }
+  function fmtClock(epochSec){
+    var d = epochSec ? new Date(epochSec * 1000) : new Date();
+    if (isNaN(d.getTime())) d = new Date();
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+  function fmtHM(epochSec){
+    var d = epochSec ? new Date(epochSec * 1000) : null;
+    if (!d || isNaN(d.getTime())) return '';
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
   function badge(v, label){
     return '<span class="vb ' + (VERDICT_CLASS[v] || 'v-pending') + '"><i></i>' + esc(label || VERDICT_LABEL[v] || v) + '</span>';
@@ -607,10 +632,16 @@
     $('#model-picker-btn').setAttribute('aria-expanded', 'true');
     updatePickerUI();
   }
-  function fillModels(ids){
+  function fillModels(ids, opts){
+    opts = opts || {};
     modelList = (ids || []).filter(function(m){ return typeof m === 'string' && m; });
-    confirmedPicks = [];
-    draftPicks = new Set();
+    if (opts.keepPicks) {
+      // v20: after a provider refresh keep confirmed picks that still exist.
+      confirmedPicks = confirmedPicks.filter(function(m){ return modelList.indexOf(m) >= 0; });
+    } else {
+      confirmedPicks = [];
+    }
+    draftPicks = new Set(confirmedPicks);
     renderModelChoices();
     closePicker();
     updatePickerButton();
@@ -745,6 +776,7 @@
     setEvidenceHint();
     $('#empty-hint').hidden = false;
     $('#summary').innerHTML = '';
+    runCached = 0; runFresh = 0;
     $('#res-sub').textContent = '尚未运行';
     $('#export').disabled = true;
   }
@@ -752,34 +784,131 @@
     var h = $('#evidence-hint');
     if (h) h.textContent = '选一列查看证据';
   }
+  /* ---------- v20: keys, sync clock, key switch ---------- */
+  function providerKeys(p){
+    return (p && Array.isArray(p.keys)) ? p.keys.filter(function(k){ return k && k.on !== false; }) : [];
+  }
+  function providerKeyCount(p){
+    var keys = providerKeys(p);
+    var total = (p && p.keys_total) || keys.length;
+    if (!total) return {on: keys.length, total: keys.length};
+    return {on: keys.length, total: total};
+  }
+  function selectedKey(p){
+    var keys = providerKeys(p);
+    if (!keys.length) return null;
+    for (var i = 0; i < keys.length; i++) if (keys[i].id === selectedKeyId) return keys[i];
+    return keys[0];
+  }
+  function shortMask(m){ return String(m || '').replace(/\s*\(len=\d+\)$/, ''); }
+  function keyProtocolLabel(proto){
+    var p = String(proto || '').trim();
+    if (!p) return '全部协议';
+    return ({chat: 'Chat', responses: 'OpenAI Responses', anthropic: 'Anthropic Messages', gemini: 'Gemini'})[p] || p;
+  }
+  function keySummary(p){
+    var keys = providerKeys(p);
+    var cur = selectedKey(p);
+    var cnt = providerKeyCount(p);
+    var maskShort = shortMask((cur && cur.mask) || p.keyMask);
+    var out = 'key ' + maskShort;
+    if (cnt.total > 1 || cnt.on > 1) out += ' · ' + cnt.on + '/' + cnt.total + ' 把启用';
+    return out;
+  }
+  function keyTitle(p){
+    var keys = providerKeys(p);
+    if (!keys.length) return p.keyMask || '';
+    return keys.map(function(k){
+      return (k.name ? k.name + ' ' : '') + shortMask(k.mask) + (k.active ? ' · 默认' : '') +
+        (k.protocol ? ' · ' + keyProtocolLabel(k.protocol) : '');
+    }).join(' | ');
+  }
+  function syncLabel(){
+    return providersAt ? ('已同步 ' + fmtClock(providersAt)) : '';
+  }
+  function renderKeyControls(p){
+    var tools = $('#prov-tools');
+    var sel = $('#key-select');
+    var sync = $('#prov-sync');
+    if (!tools) return;
+    if (!p) {
+      tools.hidden = true;
+      if (sel) { sel.hidden = true; sel.innerHTML = ''; }
+      if (sync) sync.textContent = '';
+      return;
+    }
+    tools.hidden = false;
+    var keys = providerKeys(p);
+    var cur = selectedKey(p);
+    if (sel) {
+      if (keys.length > 1) {
+        sel.hidden = false;
+        sel.innerHTML = keys.map(function(k){
+          var label = (k.name ? k.name + ' · ' : '') + shortMask(k.mask) +
+            (k.protocol ? ' · ' + keyProtocolLabel(k.protocol) : '') + (k.active ? ' · 默认' : '');
+          return '<option value="' + esc(k.id) + '"' + (cur && k.id === cur.id ? ' selected' : '') + '>' + esc(label) + '</option>';
+        }).join('');
+        sel.title = '切换 Key：' + keyTitle(p);
+      } else {
+        sel.hidden = true;
+        sel.innerHTML = '';
+      }
+    }
+    if (sync) sync.textContent = syncLabel();
+  }
+  function providerInfoText(p){
+    var cur = selectedKey(p);
+    var proto = cur && cur.protocol ? ' · 仅 ' + keyProtocolLabel(cur.protocol) : '';
+    return p.host + ' · ' + keySummary(p) + proto + (p.searches ? ' · Searches ✓' : '');
+  }
+  function providerInfoTitle(p){
+    var protos = Object.keys(p.urls || {}).map(function(k){ return (PROTO_META[k] && PROTO_META[k].name) || k; });
+    var derivedNames = (p.derived || []).map(function(k){ return (PROTO_META[k] && PROTO_META[k].name) || k; });
+    var keys = providerKeys(p);
+    return '来自 Magpie · ' + protos.join(' / ') +
+      (derivedNames.length ? ' · 地址推得：' + derivedNames.join(' / ') : '') +
+      ' · key ' + (p.keyMask || '') +
+      (keys.length ? ' · 启用 key：' + keyTitle(p) : '');
+  }
   function selectProvider(id, opts){
     opts = opts || {};
     var sel = $('#prov-select');
     if (sel.value !== id) sel.value = id;
     var p = providerById(id);
     var manual = !p;
+    var prevProvId = currentProvId;
     currentProvId = manual ? '__manual__' : p.id;
     $('#field-base').hidden = !manual;
     $('#field-key').hidden = !manual;
     $('#prov-info').hidden = manual;
     var ie = $('#prov-info');
     if (manual) {
+      selectedKeyId = '';
       ie.textContent = '';
       ie.removeAttribute('title');
       $('#prov-name').textContent = '手动填写端点…';
       $('#prov-detail').textContent = '';
-      fillModels([]);
+      renderKeyControls(null);
+      if (opts.resetModels !== false) fillModels([]);
     } else {
-      var maskShort = String(p.keyMask || '').replace(/\s*\(len=\d+\)$/, '');
-      ie.textContent = p.host + ' · key ' + maskShort + (p.searches ? ' · Searches ✓' : '');
-      var protos = Object.keys(p.urls || {}).map(function(k){ return (PROTO_META[k] && PROTO_META[k].name) || k; });
-      var derivedNames = (p.derived || []).map(function(k){ return (PROTO_META[k] && PROTO_META[k].name) || k; });
-      ie.title = '来自 Magpie · ' + protos.join(' / ') +
-        (derivedNames.length ? ' · 地址推得：' + derivedNames.join(' / ') : '') +
-        ' · ' + (p.keyMask || '');
+      // Provider change -> first enabled key. A refresh keeps the chosen key
+      // when it still exists in Magpie.
+      var keys = providerKeys(p);
+      if (!selectedKeyId || !keys.some(function(k){ return k.id === selectedKeyId; })) {
+        selectedKeyId = (keys[0] && keys[0].id) || p.key_id || '';
+      }
+      ie.textContent = providerInfoText(p);
+      ie.title = providerInfoTitle(p);
       $('#prov-name').textContent = p.name || p.id;
-      $('#prov-detail').textContent = p.host + ' · key ' + maskShort;
-      fillModels(p.models || []);
+      $('#prov-detail').textContent = p.host + ' · key ' + shortMask((selectedKey(p) || {}).mask || p.keyMask);
+      renderKeyControls(p);
+      var sameProv = opts.keepModels && prevProvId === p.id;
+      if (opts.resetModels !== false) {
+        // v20: provider switch immediately fills 选择模型 from Magpie's cached
+        // list (no 获取模型 click needed); a same-provider refresh keeps picks.
+        fillModels(p.models || [], {keepPicks: sameProv});
+        modelsSource = (p.models || []).length ? 'magpie' : '';
+      }
       if (opts.open && modelList.length) openPicker();
     }
     if (opts.persist) {
@@ -792,10 +921,12 @@
     renderConclusion();
     renderCards();
   }
-  function setupProviderSelect(providers, maxModelsIn){
+  function setupProviderSelect(providers, maxModelsIn, opts){
+    opts = opts || {};
     providersList = Array.isArray(providers) ? providers.filter(function(p){ return p && p.id; }) : [];
     maxModels = Number(maxModelsIn) > 0 ? Number(maxModelsIn) : 8;
     var sel = $('#prov-select');
+    var prev = sel.value || currentProvId;
     sel.innerHTML = '';
     providersList.forEach(function(p){
       var o = document.createElement('option');
@@ -807,12 +938,21 @@
     m.value = '__manual__';
     m.textContent = '手动填写端点…';
     sel.appendChild(m);
-    var target = providersList.length ? providersList[0].id : '__manual__';
-    if (savedProv && providerById(savedProv)) target = savedProv;
-    selectProvider(target, {open: false, persist: false});
+    var target;
+    if (opts.keepSelection) {
+      // Refresh: keep the currently selected provider (manual stays manual),
+      // fall back to the first provider if it disappeared from Magpie.
+      target = (prev !== '__manual__' && providerById(prev)) ? prev
+        : (prev === '__manual__' ? '__manual__' : (providersList.length ? providersList[0].id : '__manual__'));
+    } else {
+      target = providersList.length ? providersList[0].id : '__manual__';
+      if (savedProv && providerById(savedProv)) target = savedProv;
+    }
+    selectProvider(target, {open: false, persist: false, keepModels: !!opts.keepSelection});
   }
-  async function loadProviders(){
-    if (!HAS_SERVER) { setupProviderSelect([], 8); return; }
+  async function loadProviders(opts){
+    opts = opts || {};
+    if (!HAS_SERVER) { setupProviderSelect([], 8, opts); return; }
     try {
       var r = await fetch(API_BASE + 'magpie/providers', {
         method: 'POST',
@@ -821,9 +961,17 @@
       });
       var j = await r.json().catch(function(){ return {}; });
       if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
-      setupProviderSelect(j.providers || [], j.max_models);
+      providersAt = (typeof j.at === 'number' && j.at > 0) ? j.at : (Date.now() / 1000);
+      setupProviderSelect(j.providers || [], j.max_models, opts);
+      if (opts.manual) {
+        var p = activeProvider();
+        if (p) { setMsg('已同步供应商与 Key · ' + syncLabel(), 'ok'); }
+        else setMsg('已同步 · ' + syncLabel() + '（当前没有可用的 Magpie 供应商）', '');
+      }
+      if (opts.after) opts.after();
     } catch (e) {
-      setupProviderSelect([], 8);
+      setupProviderSelect([], 8, opts);
+      if (opts.manual) setMsg('刷新供应商失败：' + ((e && e.message) || e), 'err');
     }
   }
 
@@ -929,10 +1077,22 @@
     if (p.model) return p.model;
     return '主探测';
   }
+  // v20 cache marker: 缓存 · HH:MM (reused row) / 已测 HH:MM (fresh row).
+  function cacheMark(d){
+    if (!d) return '';
+    if (d.cached) {
+      var ct = fmtHM(d.cached_at);
+      return '缓存' + (ct ? ' · ' + ct : '');
+    }
+    var tt = d.tested_at ? fmtHM(d.tested_at) : '';
+    return tt ? '已测 ' + tt : '';
+  }
   function rowWhy(d, r){
     var base = reasonFor(d, r);
     var h = xSearchHint(d, r);
-    return h ? base + ' · ' + h : base;
+    var cm = cacheMark(d);
+    var out = h ? base + ' · ' + h : base;
+    return cm ? out + ' · ' + cm : out;
   }
   function rowsForProto(proto){
     var out = {connect: null, tools: []};
@@ -1158,6 +1318,8 @@
         }
         meta.push(fmtMs(d.elapsed_ms));
         meta.push('Magpie ' + magpieLabel(d));
+        var cm = cacheMark(d);
+        if (cm) meta.push(cm);
       } else if (display) {
         if (display.r.model) meta.push(display.r.model);
         if (display.r.status === 'running' && display.r.index && display.r.total && !parseRowId(display.id).connect) {
@@ -1182,9 +1344,11 @@
           var cls = td ? (VERDICT_CLASS[td.verdict] || 'v-pending') : (t.r.status === 'running' ? 'v-run' : 'v-pending');
           var label = subRowLabel(t.id);
           var why = rowWhy(td, t.r);
+          var cm = cacheMark(td);
           return '<div class="pc-row' + (selected === t.id ? ' sel' : '') + '" data-row="' + esc(t.id) + '"' +
             ' title="' + esc(label + ' · ' + tv + (why ? ' · ' + why : '') + (td ? ' · Magpie ' + magpieLabel(td) : '')) + '">' +
             '<span class="pc-row-name">' + esc(label) + '</span>' +
+            (cm ? '<span class="pc-row-cache">' + esc(cm) + '</span>' : '') +
             '<span class="vb ' + cls + '"><i></i>' + esc(tv) + '</span>' +
             '<span class="pc-row-why">' + esc(why) + '</span></div>';
         }).join('');
@@ -1260,6 +1424,15 @@
       cells.push(cell('Magpie', esc(d.magpie.label || '—') +
         (d.magpie.why ? ' <span class="muted">' + esc(d.magpie.why) + '</span>' : '')));
     }
+    if (d.cached) {
+      cells.push(cell('缓存', '命中已测记录 · ' + esc(fmtHM(d.cached_at) || '—') +
+        ' <span class="muted">（复用上次结果，未重新请求）</span>'));
+    } else if (d.tested_at) {
+      cells.push(cell('实测时间', esc(fmtClock(d.tested_at))));
+    }
+    if (d.keyNotice) {
+      cells.push(cell('Key 提示', '<span class="warn-note">' + esc(d.keyNotice) + '</span>', 'full'));
+    }
     if (!isConnect) {
       var q = (d.queries || []).map(function(x){ return '<span class="qchip" title="' + esc(x) + '">' + esc(x) + '</span>'; }).join('');
       if (!q) q = '<span class="muted">—</span>';
@@ -1303,6 +1476,8 @@
   }
   function startRun(rowIds, pickCount){
     runPickCount = pickCount || 0;
+    runCached = 0;
+    runFresh = 0;
     runT0 = performance.now();
     rows = new Map();
     order = rowIds.slice();
@@ -1416,6 +1591,8 @@
       exitCode = ev.exit;
       keyMask = ev.key || '';
       if (ev.models != null) modelCount = ev.models;
+      if (ev.cached != null) runCached = ev.cached;
+      if (ev.fresh != null) runFresh = ev.fresh;
       return;
     }
     if (ev.event === 'error') {
@@ -1438,7 +1615,9 @@
       $('#res-sub').textContent = '失败';
       setMsg('请求失败：' + error, 'err');
     } else {
-      $('#res-sub').textContent = '完成 · 退出码 ' + exitCode + (keyMask ? ' · key ' + keyMask : '');
+      var cacheBits = (runCached || runFresh)
+        ? (' · 复用 ' + runCached + ' 行 · 实测 ' + runFresh + ' 行') : '';
+      $('#res-sub').textContent = '完成 · 退出码 ' + exitCode + (keyMask ? ' · key ' + keyMask : '') + cacheBits;
       if (exitCode === 0) setMsg('全部通过：工具被调用，并且返回了来源。', 'ok');
       else if (exitCode === 10) setMsg('有协议返回 EMPTY：工具被调用了，但没有拿到结果。', '');
       else if (exitCode === 11) setMsg('有协议返回 NOT_INVOKED：HTTP 200，但没有任何搜索痕迹。', '');
@@ -1461,6 +1640,7 @@
     var prompt = $('#prompt').value.trim() || PROMPT_DEFAULT;
     var timeout = Number($('#timeout').value) || 120;
     var strictModel = $('#strict').checked;
+    var force = !!($('#force') && $('#force').checked);
     var payload;
     if (prov) {
       if (!protocols.length) { setMsg('这个供应商在 Magpie 里没有配置可探测的协议地址', 'err'); return; }
@@ -1470,8 +1650,11 @@
         protocols: protocols,
         prompt: prompt,
         timeout: timeout,
-        strict_model: strictModel
+        strict_model: strictModel,
+        force: force
       };
+      var curKey = selectedKey(prov);
+      if (curKey && curKey.id) payload.key_id = curKey.id;
       if (picks.length) payload.models = picks;
       else payload.model = manualModel;
     } else {
@@ -1488,7 +1671,8 @@
         model: picks.length ? '' : manualModel,
         prompt: prompt,
         timeout: timeout,
-        strict_model: strictModel
+        strict_model: strictModel,
+        force: force
       };
       if (picks.length) payload.models = picks;
     }
@@ -1563,6 +1747,8 @@
     var body;
     if (prov) {
       body = {provider: prov.id, timeout: Number($('#timeout').value) || 120};
+      var curKey = selectedKey(prov);
+      if (curKey && curKey.id) body.key_id = curKey.id;
     } else {
       var base = $('#base').value.trim(), key = $('#key').value.trim();
       if (!base || !key) { setMsg('先填写端点与 API Key，再获取模型。', 'err'); return; }
@@ -1579,12 +1765,17 @@
       var j = await resp.json().catch(function(){ return {}; });
       if (!resp.ok) throw new Error(j.error || ('HTTP ' + resp.status));
       var ids = j.models || [];
+      // A network refresh replaces the list freshly (clears old ticks);
+      // switching providers is handled by selectProvider().
       fillModels(ids);
+      modelsSource = j.source === 'cache' ? 'cache' : 'network';
       if (ids.length) openPicker();
       var picks = Object.keys(j.picks || {}).filter(function(k){ return j.picks[k]; }).map(function(k){ return k + ' → ' + j.picks[k]; }).join(' · ');
-      if (ids.length && j.source === 'cache') setMsg('端点未返回列表，沿用 Magpie 缓存的 ' + ids.length + ' 个模型', 'ok');
-      else if (ids.length) setMsg('获取到 ' + ids.length + ' 个模型，勾选后点「确定」' + (ids.length > maxModels ? ' · 一次最多测 ' + maxModels + ' 个' : '') + (picks ? ' · 自动选择：' + picks : ''), 'ok');
-      else setMsg('模型列表为空：检查端点是否提供 /models，或这个 key 是否有权限。', 'err');
+      var src = j.source === 'cache' ? 'Magpie 缓存' : '网络刷新';
+      var detail = j.detail ? ' · ' + j.detail : '';
+      if (ids.length && j.source === 'cache') setMsg('端点未返回列表，沿用 Magpie 缓存的 ' + ids.length + ' 个模型 · 来源：' + src + detail, 'ok');
+      else if (ids.length) setMsg('获取到 ' + ids.length + ' 个模型，勾选后点「确定」 · 来源：' + src + (ids.length > maxModels ? ' · 一次最多测 ' + maxModels + ' 个' : '') + (picks ? ' · 自动选择：' + picks : '') + detail, 'ok');
+      else setMsg('模型列表为空：' + (j.detail || '检查端点是否提供 /models，或这个 key 是否有权限。'), 'err');
     } catch (e) {
       setMsg('获取模型失败：' + ((e && e.message) || e), 'err');
     } finally {
@@ -1621,6 +1812,7 @@
     setEvidenceHint();
     $('#empty-hint').hidden = false;
     $('#summary').innerHTML = '';
+    runCached = 0; runFresh = 0;
     $('#res-sub').textContent = '尚未运行';
     $('#export').disabled = true;
     setMsg('');
@@ -1798,10 +1990,69 @@
   restoreLastRun();
   loadProviders();
 
+  // v20: Magpie key changes in another window show up as soon as the owner
+  // returns to this page, without pressing anything.
+  var lastAutoSync = 0;
+  function autoSync(){
+    if (!HAS_SERVER || running) return;
+    var now = Date.now();
+    if (now - lastAutoSync < 1200) return;
+    lastAutoSync = now;
+    loadProviders({keepSelection: true});
+  }
+  window.addEventListener('focus', autoSync);
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden) autoSync();
+  });
+
   window.addEventListener('hashchange', route);
   $('#prov-select').addEventListener('change', function(){
     if (running) { this.value = currentProvId; return; }
+    selectedKeyId = '';
     selectProvider(this.value, {open: true, persist: true, reset: true});
+  });
+  $('#key-select').addEventListener('change', function(){
+    if (running) return;
+    selectedKeyId = this.value;
+    var p = activeProvider();
+    if (p) {
+      var ie = $('#prov-info');
+      ie.textContent = providerInfoText(p);
+      ie.title = providerInfoTitle(p);
+      $('#prov-detail').textContent = p.host + ' · key ' + shortMask((selectedKey(p) || {}).mask || p.keyMask);
+      renderKeyControls(p);
+      setMsg('已切换 Key · ' + keySummary(p), 'ok');
+      // Refresh the model list for the selected key via /api/models (network if
+      // available, Magpie cache fallback) — no protocol probe is triggered.
+      if (HAS_SERVER) {
+        var curKey = selectedKey(p);
+        var body = {provider: p.id, timeout: Number($('#timeout').value) || 120};
+        if (curKey && curKey.id) body.key_id = curKey.id;
+        var btn = $('#get-models');
+        btn.disabled = true; btn.textContent = '获取中…';
+        fetch(API_BASE + 'models', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-Probe-Token': TOKEN},
+          body: JSON.stringify(body)
+        }).then(function(resp){ return resp.json().then(function(j){ return {ok: resp.ok, j: j}; }); })
+          .then(function(out){
+            if (!out.ok) throw new Error(out.j.error || ('HTTP ' + out.j.status));
+            var ids = out.j.models || [];
+            fillModels(ids, {keepPicks: true});
+            modelsSource = out.j.source === 'cache' ? 'cache' : 'network';
+            if (ids.length) openPicker();
+            setMsg('已切换 Key · ' + keySummary(p) + ' · ' +
+              (out.j.source === 'cache' ? '沿用 Magpie 缓存的 ' : '网络刷新 ') + ids.length + ' 个模型' +
+              (out.j.detail ? ' · ' + out.j.detail : ''), 'ok');
+          })
+          .catch(function(e){ setMsg('切换 Key 后获取模型失败：' + ((e && e.message) || e), 'err'); })
+          .finally(function(){ btn.disabled = false; btn.textContent = '获取模型'; });
+      }
+    }
+  });
+  $('#prov-refresh').addEventListener('click', function(){
+    if (running) return;
+    loadProviders({keepSelection: true, manual: true});
   });
   $('#model-choices').addEventListener('change', function(e){
     var cb = e.target;

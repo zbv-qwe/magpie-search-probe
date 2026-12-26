@@ -49,6 +49,8 @@ Single file, Python 3.9+, stdlib only. The API key is never printed.
 from __future__ import annotations
 
 import argparse
+import copy
+import hashlib
 import http.client
 import json
 import os
@@ -64,7 +66,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -300,21 +302,156 @@ def _write_json(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def _provider_key(provider: dict) -> str:
-    """Return the plaintext key for a provider, only ever held in memory."""
-    key = provider.get("key")
-    if isinstance(key, str) and key.strip():
-        return key.strip()
+def _key_fingerprint(key: str) -> str:
+    """Local short fingerprint of a key (never the key itself)."""
+    return hashlib.sha256(str(key or "").encode("utf-8")).hexdigest()[:10]
+
+
+def _short_mask(key: str) -> str:
+    """Compact mask for UI rows: drop the (len=N) suffix of mask()."""
+    return re.sub(r"\s*\(len=\d+\)$", "", mask(key))
+
+
+def _provider_keys(provider: dict) -> list:
+    """Return Magpie's enabled keys for a provider, in Magpie's KeysOn() order.
+
+    Magpie's KeysOn() = p.Key (the first key, always active) followed by every
+    p.Keys entry whose `off` is false; duplicates are dropped. Each entry keeps
+    the plaintext only in memory and carries metadata the UI may see:
+      {id, name, mask, active, protocol, on, key}
+    `id` is a local sha256(key)[:10] fingerprint, never the key.
+    `protocol` is Magpie's protocol field: chat / responses / anthropic / gemini
+    or "" (usable by every protocol).
+    """
+    out, seen = [], set()
+
+    def add(raw, name="", protocol="", active=False, on=True):
+        k = raw.strip() if isinstance(raw, str) else ""
+        if not k or k in seen:
+            return
+        seen.add(k)
+        proto = protocol.strip() if isinstance(protocol, str) else ""
+        out.append({
+            "id": _key_fingerprint(k),
+            "name": name.strip() if isinstance(name, str) and name.strip() else "",
+            "mask": _short_mask(k),
+            "active": bool(active),
+            "protocol": proto,
+            "on": bool(on),
+            "key": k,
+        })
+
+    if not isinstance(provider, dict):
+        return out
+    add(provider.get("key"), active=True, on=True)
     keys = provider.get("keys")
     if isinstance(keys, list):
         for entry in keys:
             if isinstance(entry, dict):
-                k = entry.get("key")
-                if isinstance(k, str) and k.strip():
-                    return k.strip()
-            elif isinstance(entry, str) and entry.strip():
-                return entry.strip()
-    return ""
+                if entry.get("off"):
+                    continue
+                add(entry.get("key"), name=entry.get("name") or "",
+                    protocol=entry.get("protocol") or "", active=False, on=True)
+            elif isinstance(entry, str):
+                add(entry, active=False, on=True)
+    return out
+
+
+def _provider_key(provider: dict) -> str:
+    """Return the first enabled plaintext key (Magpie KeysOn() first entry).
+
+    Only ever held in memory; callers must never return or log it.
+    """
+    keys = _provider_keys(provider)
+    return keys[0]["key"] if keys else ""
+
+
+def _keys_public(keys: list) -> list:
+    """Strip plaintext from _provider_keys() entries for API responses."""
+    return [{
+        "id": k["id"], "name": k["name"], "mask": k["mask"],
+        "active": k["active"], "protocol": k["protocol"], "on": k["on"],
+    } for k in keys]
+
+
+def _provider_keys_total(provider: dict) -> int:
+    """Total distinct stored keys (p.Key + p.Keys, off ones included)."""
+    if not isinstance(provider, dict):
+        return 0
+    seen = set()
+    key = provider.get("key")
+    if isinstance(key, str) and key.strip():
+        seen.add(key.strip())
+    keys = provider.get("keys")
+    if isinstance(keys, list):
+        for entry in keys:
+            k = entry.get("key") if isinstance(entry, dict) else entry
+            if isinstance(k, str) and k.strip():
+                seen.add(k.strip())
+    return len(seen)
+
+
+# Magpie key protocol field -> the wire protocol it belongs to ("" = any).
+_KEY_PROTOCOL_TO_WIRE = {
+    "chat": "",
+    "responses": "openai-responses",
+    "anthropic": "anthropic-messages",
+    "gemini": "gemini",
+}
+
+
+def _key_matches_protocol(key_entry: dict, protocol):
+    """A key restricted to another protocol does not match `protocol`.
+
+    `protocol` None / "" means "no protocol restriction" (e.g. /models): any
+    enabled key matches.
+    """
+    if not protocol:
+        return True
+    proto = (key_entry.get("protocol") or "").strip().lower()
+    if not proto:
+        return True
+    mapped = _KEY_PROTOCOL_TO_WIRE.get(proto, proto)
+    return mapped in ("", protocol)
+
+
+def _select_provider_key(keys: list, key_id: str, protocol):
+    """Pick the plaintext key for a probe / model request.
+
+    Returns (key_entry, notice). Rules:
+      - no key_id: first enabled key (Magpie KeysOn() first).
+      - key_id matches an enabled key and it allows `protocol`: use it.
+      - key_id matches but is protocol-restricted to another protocol, or
+        `protocol` has no matching key at all: fall back to the first enabled
+        key that allows `protocol`, with a human `notice`.
+      - no key allows `protocol`: (None, notice).
+    """
+    if not keys:
+        return None, "这个供应商没有启用的 key"
+    wanted = str(key_id or "").strip()
+    chosen = next((k for k in keys if k["id"] == wanted), None) if wanted else keys[0]
+    notice = ""
+    if chosen is not None and _key_matches_protocol(chosen, protocol):
+        return chosen, ""
+    usable = [k for k in keys if _key_matches_protocol(k, protocol)]
+    if not usable:
+        return None, ("供应商的 key 都不适用于 %s 协议" % protocol)
+    fallback = usable[0]
+    if chosen is not None and chosen["id"] != fallback["id"]:
+        notice = ("所选 key（%s）限定用于 %s，与 %s 协议不匹配，已改用 %s（%s）" % (
+            chosen["mask"], chosen.get("protocol") or "其他", protocol,
+            fallback["name"] or "第一把", fallback["mask"]))
+    elif wanted and chosen is None:
+        notice = "所选 key 已不在 Magpie 中，已改用 %s（%s）" % (
+            fallback["name"] or "第一把", fallback["mask"])
+    return fallback, notice
+
+
+def _provider_key_for(provider: dict, key_id: str, protocol: str):
+    """(plaintext key or "", key_entry or None, notice) for one protocol."""
+    keys = _provider_keys(provider)
+    entry, notice = _select_provider_key(keys, key_id, protocol)
+    return (entry["key"] if entry else ""), entry, notice
 
 
 def gemini_models(provider: dict) -> list:
@@ -520,6 +657,8 @@ def parse_probe_providers(data: dict | None) -> list:
         raw_name = p.get("name")
         name = str(raw_name) if isinstance(raw_name, str) and raw_name.strip() else pid
         primary = _provider_primary(explicit) or chat
+        keys = _provider_keys(p)
+        first = keys[0] if keys else None
         result.append({
             "id": pid,
             "name": name,
@@ -529,6 +668,9 @@ def parse_probe_providers(data: dict | None) -> list:
             "baseAPI": str(p.get("baseAPI") or ""),
             "models": _provider_models(p),
             "keyMask": mask(key),
+            "key_id": first["id"] if first else "",
+            "keys": _keys_public(keys),
+            "keys_total": _provider_keys_total(p),
             "hasKey": True,
             "searches": bool(p.get("searches")),
             "account": bool(p.get("account") or p.get("accountModels")),
@@ -537,9 +679,11 @@ def parse_probe_providers(data: dict | None) -> list:
 
 
 def load_probe_provider(provider_id: str):
-    """Load one provider (key + protocol URLs) from Magpie providers.json.
+    """Load one provider (keys + protocol URLs) from Magpie providers.json.
 
-    The key stays server-side; callers must never return or log it.
+    The keys stay server-side; callers must never return or log them.
+    `keys` entries include plaintext here (in-memory only) — use
+    `_keys_public()` before putting anything in an API response.
     """
     data = _read_json(magpie_config_path(PROVIDERS_FILE))
     p = find_provider(data, provider_id)
@@ -550,8 +694,12 @@ def load_probe_provider(provider_id: str):
     pid = str(p.get("id") or "")
     raw_name = p.get("name")
     name = str(raw_name) if isinstance(raw_name, str) and raw_name.strip() else pid
+    keys = _provider_keys(p)
+    first = keys[0] if keys else None
     return {
         "key": _provider_key(p),
+        "key_id": first["id"] if first else "",
+        "keys": keys,
         "urls": _provider_urls_all(p),
         "derived": provider_derived_protocols(p),
         "primary": _provider_primary(explicit) or chat,
@@ -561,8 +709,10 @@ def load_probe_provider(provider_id: str):
 
 
 def probe_providers_payload() -> dict:
+    """Freshly read providers.json on every call; `at` is the read timestamp."""
+    at = time.time()
     providers = parse_probe_providers(_read_json(magpie_config_path(PROVIDERS_FILE)))
-    return {"providers": providers, "max_models": MAX_MODELS_PER_RUN}
+    return {"providers": providers, "max_models": MAX_MODELS_PER_RUN, "at": at}
 
 
 def _model_picks(ids):
@@ -814,6 +964,92 @@ MAX_MODELS_PER_RUN = 8
 # order and verdicts are unchanged; only independent waits overlap.
 PROBE_WORKERS = 6
 
+# -- probe result cache (v20) ------------------------------------------------
+# Only finished result rows (`event: result` / connect rows) are cached, keyed
+# by sha256 of the request parameters. Keys enter the cache key only as their
+# fingerprint; the plaintext key is never written to disk.
+CACHE_FILE = "search-probe-cache.json"
+CACHE_VERSION = 1
+CACHE_MAX_ENTRIES = 500
+CACHE_MAX_BYTES = 2 * 1024 * 1024
+
+
+def probe_cache_path() -> Path:
+    """search-probe-cache.json next to providers.json (MAGPIE_CONFIG_DIR aware)."""
+    return magpie_config_path(CACHE_FILE)
+
+
+def _cache_key(base_url, key_id, model, protocol, tool_target, prompt, timeout, opts):
+    """Stable hash of everything that determines one probe row's outcome."""
+    payload = [base_url or "", key_id or "", model or "", protocol or "",
+               tool_target or "", prompt or "", float(timeout or 0),
+               {k: opts.get(k) for k in sorted(opts or {})}]
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def load_probe_cache() -> dict:
+    """Read the cache file; missing / corrupt / wrong version -> empty cache."""
+    path = probe_cache_path()
+    data = _read_json(path)
+    if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
+        return {"version": CACHE_VERSION, "entries": {}}
+    entries = data.get("entries")
+    if not isinstance(entries, dict):
+        entries = {}
+    return {"version": CACHE_VERSION, "entries": entries}
+
+
+def save_probe_cache(cache: dict) -> None:
+    """Atomically write the cache, trimming oldest entries over count / size."""
+    entries = cache.get("entries") if isinstance(cache, dict) else None
+    if not isinstance(entries, dict):
+        return
+    # Evict oldest first until under the entry cap.
+    items = sorted(entries.items(), key=lambda kv: (kv[1] or {}).get("at", 0))
+    if len(items) > CACHE_MAX_ENTRIES:
+        items = items[-CACHE_MAX_ENTRIES:]
+    entries = dict(items)
+    out = {"version": CACHE_VERSION, "entries": entries}
+    blob = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
+    # Evict oldest until the serialized file fits the byte cap (keep >= 1).
+    while len(blob.encode("utf-8")) > CACHE_MAX_BYTES and len(entries) > 1:
+        oldest = min(entries, key=lambda k: (entries[k] or {}).get("at", 0))
+        entries.pop(oldest, None)
+        blob = json.dumps({"version": CACHE_VERSION, "entries": entries},
+                          ensure_ascii=False, separators=(",", ":"))
+    path = probe_cache_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(blob)
+            f.write("\n")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def cache_lookup(cache: dict, key: str):
+    """Return the cached row (a copy) or None."""
+    entry = (cache or {}).get("entries", {}).get(key)
+    if not isinstance(entry, dict) or not isinstance(entry.get("data"), dict):
+        return None
+    row = copy.deepcopy(entry["data"])
+    row["cached"] = True
+    row["cached_at"] = entry.get("at")
+    return row
+
+
+def cache_store(cache: dict, key: str, data: dict) -> None:
+    """Store one finished row (no plaintext keys; strips cached markers)."""
+    if not isinstance(cache, dict) or not isinstance(data, dict):
+        return
+    row = copy.deepcopy(data)
+    row.pop("cached", None)
+    row.pop("cached_at", None)
+    cache.setdefault("entries", {})[key] = {"at": time.time(), "data": row}
+
 
 # Rank candidate outcomes when no tool PASSes: HTTP 200 with no evidence is
 # the most informative (the tool was accepted but did not run); among rejects,
@@ -937,7 +1173,8 @@ def _model_for(p, ids, model, strict_model, models=None):
 
 
 def _run_tool_row(p, target, model, pick, row_id, base, key, prompt, timeout, opts,
-                  connect_row, emit, cancelled=None):
+                  connect_row, emit, cancelled=None, cache=None, cache_key=None,
+                  key_notice="", cache_lock=None):
     """Try this protocol's tool candidates in order, emit one result row."""
     candidates = TOOL_CANDIDATES[p]
     total = len(candidates)
@@ -970,12 +1207,20 @@ def _run_tool_row(p, target, model, pick, row_id, base, key, prompt, timeout, op
     if cancelled is not None and cancelled.is_set():
         return None
     data = _tool_row(p, target, model, tries, connect_row)
+    data["tested_at"] = time.time()
+    if key_notice:
+        data["keyNotice"] = key_notice
     emit({"event": "result", "protocol": row_id, "row": row_id, "data": data})
+    if cache is not None and cache_key:
+        with (cache_lock or threading.Lock()):
+            cache_store(cache, cache_key, data)
+            cache["_dirty"] = True
     return data
 
 
 def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_model, emit,
-                  models=None, bases=None, fallback_ids=None):
+                  models=None, bases=None, fallback_ids=None, cache=None, use_cache=True,
+                  force=False, per_proto_keys=None, key_notices=None, key_mask=None):
     """Run one probe job and push NDJSON-style events to `emit`.
 
     Per protocol: first a no-tool "connect" row, then a "tool" row that tries
@@ -989,9 +1234,18 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
     (model, protocol) pairs. Inside one row the candidates are still tried in
     TOOL_CANDIDATES order, stopping at the first PASS. `emit` is called under a
     lock, so events from different rows may interleave but never corrupt.
+
+    v20: when `cache` (a dict from load_probe_cache()) is passed and
+    `use_cache` is true, each finished connect / tool / x_search row is reused
+    from the cache (emitted with cached:true, cached_at) unless `force` is set;
+    misses are probed and stored back. Cache keys hash the endpoint, key
+    fingerprint, model, protocol and tool target — never a plaintext key.
     """
     emit_lock = threading.Lock()
     cancelled = threading.Event()
+    cache_lock = threading.Lock()
+    per_proto_keys = per_proto_keys if isinstance(per_proto_keys, dict) else {}
+    key_notices = key_notices if isinstance(key_notices, dict) else {}
 
     def safe_emit(ev):
         if cancelled.is_set():
@@ -1003,20 +1257,47 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
             # Client went away (Stop button closed the stream): stop probing.
             cancelled.set()
 
-    ids = list_models(base, key, min(timeout, 30.0))
-    if not ids and fallback_ids:
-        fb = []
-        for m in fallback_ids:
-            s_m = str(m or "").strip()
-            if s_m and s_m not in fb:
-                fb.append(s_m)
-        ids = fb
+    def key_for(proto):
+        return per_proto_keys.get(proto) or key
+
+    def cache_get(ck):
+        if cache is None or not use_cache or force or not ck:
+            return None
+        with cache_lock:
+            return cache_lookup(cache, ck)
+
+    def cache_put(ck, data):
+        if cache is None or not ck:
+            return
+        with cache_lock:
+            cache_store(cache, ck, data)
+            cache["_dirty"] = True
+
     picked = []
     for m in (models or []):
         s = str(m or "").strip()
         if s and s not in picked:
             picked.append(s)
     picked = picked[:MAX_MODELS_PER_RUN]
+    # With ticked models /models is not needed to pick a model: skip that
+    # network round-trip (provider mode still reports Magpie's cached list as
+    # the count) so cache hits need zero upstream requests and 获取模型 stays
+    # the explicit refresh.
+    if picked:
+        ids = []
+        for m in (fallback_ids or []):
+            s_m = str(m or "").strip()
+            if s_m and s_m not in ids:
+                ids.append(s_m)
+    else:
+        ids = list_models(base, key, min(timeout, 30.0))
+        if not ids and fallback_ids:
+            fb = []
+            for m in fallback_ids:
+                s_m = str(m or "").strip()
+                if s_m and s_m not in fb:
+                    fb.append(s_m)
+            ids = fb
     safe_emit({"event": "models", "count": len(ids), "picked": len(picked)})
     targets = _expand_targets(selections)
     # x_search is the one opt-in tool target: it has no connectivity row of its
@@ -1032,6 +1313,8 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
     def connect_task(target):
         p = target["protocol"]
         pbase = (bases or {}).get(p) or base
+        kkey = key_for(p)
+        notice = key_notices.get(p, "")
         cm, cpick = _model_for(p, ids, model, strict_model, models=picked)
         if not cm:
             data = {"protocol": p, "protocol_name": PROTOCOLS[p]["name"],
@@ -1039,20 +1322,35 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
                     "model": None, "verdict": "no_model", "exit": 15,
                     "error": f"no {UI_KIND_OF[p]} model found in /models",
                     "elapsed_ms": 0, "row": f'{target["id"]}:connect'}
+            if notice:
+                data["keyNotice"] = notice
         else:
             row_id = f'{target["id"]}:connect'
+            ck = _cache_key(pbase, _key_fingerprint(kkey), cm, p, "connect", "", timeout, {})
+            hit = cache_get(ck)
+            if hit is not None:
+                hit["kind"] = "connect"
+                hit["row"] = row_id
+                if notice:
+                    hit["keyNotice"] = notice
+                safe_emit({"event": "connect", "protocol": p, "row": row_id, "data": hit})
+                return hit
             safe_emit({"event": "connect_start", "protocol": p, "row": row_id,
                        "model": cm, "index": 1, "total": 1, "stage": "连接端点"})
             if cancelled.is_set():
                 return None
             t0 = time.time()
-            data = probe_connect(p, pbase, key, cm, timeout)
+            data = probe_connect(p, pbase, kkey, cm, timeout)
             data["elapsed_ms"] = int((time.time() - t0) * 1000)
             data["model"] = cm
             data["model_pick"] = cpick
             data["protocol_name"] = PROTOCOLS[p]["name"]
             data["kind"] = "connect"
             data["row"] = row_id
+            data["tested_at"] = time.time()
+            if notice:
+                data["keyNotice"] = notice
+            cache_put(ck, data)
         data["magpie"] = magpie_for_row(p, "", data.get("verdict", ""), data.get("url", ""), kind="connect")
         if cancelled.is_set():
             return None
@@ -1073,6 +1371,22 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
     # ② search tool candidates — one row per (model, protocol), concurrently.
     def tool_task(target, pbase, mm, pick, row_id):
         p, tool = target["protocol"], target.get("tool")
+        kkey = key_for(p)
+        notice = key_notices.get(p, "")
+        ck = _cache_key(pbase, _key_fingerprint(kkey), mm, p, target["id"],
+                        prompt, timeout, opts)
+        hit = cache_get(ck)
+        if hit is not None:
+            hit["row"] = row_id
+            if notice:
+                hit["keyNotice"] = notice
+            tools = ["x_search"] if tool == "x_search" else [c["tool"] for c in TOOL_CANDIDATES[p]]
+            safe_emit({"event": "start", "protocol": row_id, "row": row_id,
+                       "target": target, "models": [mm], "pick": pick,
+                       "tools": tools, "index": 1, "total": len(tools),
+                       "stage": f"尝试候选 1/{len(tools)}"})
+            safe_emit({"event": "result", "protocol": row_id, "row": row_id, "data": hit})
+            return hit
         if tool == "x_search":  # opt-in advanced target
             safe_emit({"event": "start", "protocol": row_id, "row": row_id,
                        "target": target, "models": [mm], "pick": pick,
@@ -1086,7 +1400,7 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
             if cancelled.is_set():
                 return None
             t0 = time.time()
-            res = probe_xai(pbase, key, mm, prompt, timeout, "x_search")
+            res = probe_xai(pbase, kkey, mm, prompt, timeout, "x_search")
             elapsed = int((time.time() - t0) * 1000)
             verdict, code = verdict_of(res)
             res.update({
@@ -1100,6 +1414,7 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
                            "vendor": "xAI（经 Responses 协议）", "http": res["http"],
                            "verdict": verdict, "error": "", "elapsed_ms": elapsed}],
                 "kind": "tool", "row": row_id,
+                "tested_at": time.time(),
             })
             # An annotation only — the verdict is whatever the endpoint said.
             # x_search needs an xAI model; on others the endpoint rejects it or
@@ -1109,6 +1424,8 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
                 res["hint"] = ("x_search 只对 xAI 模型（grok 系列）有意义；当前模型 %s 不是 xAI "
                                "模型，端点通常会拒绝或不调用它，所以这里没有 x_search 结果。" % mm)
             res["magpie"] = magpie_for_row(p, "x_search", verdict, res.get("url", ""))
+            if notice:
+                res["keyNotice"] = notice
             safe_emit({"event": "try", "protocol": row_id, "row": row_id,
                        "tool": "x_search", "kind": "vendor", "http": res["http"],
                        "verdict": verdict, "index": 1, "total": 1,
@@ -1116,10 +1433,12 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
             if cancelled.is_set():
                 return None
             safe_emit({"event": "result", "protocol": row_id, "row": row_id, "data": res})
+            cache_put(ck, res)
             return res
-        return _run_tool_row(p, target, mm, pick, row_id, pbase, key, prompt,
+        return _run_tool_row(p, target, mm, pick, row_id, pbase, kkey, prompt,
                              timeout, opts, connect_rows.get(p), safe_emit,
-                             cancelled=cancelled)
+                             cancelled=cancelled, cache=cache, cache_key=ck,
+                             key_notice=notice, cache_lock=cache_lock)
 
     def no_model_row(target, pm):
         p = target["protocol"]
@@ -1135,6 +1454,9 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
             "error": f"no {UI_KIND_OF[p]} model found in /models",
             "elapsed_ms": 0, "row": pid,
         }
+        notice = key_notices.get(p, "")
+        if notice:
+            data["keyNotice"] = notice
         data["magpie"] = magpie_for_row(p, "", data["verdict"], "")
         safe_emit({"event": "result", "protocol": pid, "row": pid, "data": data})
         results.append(data)
@@ -1183,9 +1505,15 @@ def run_probe_job(base, key, selections, model, prompt, timeout, opts, strict_mo
                 if data is not None:
                     results.append(data)
 
+    if cache is not None and cache.get("_dirty"):
+        with cache_lock:
+            cache.pop("_dirty", None)
+            save_probe_cache(cache)
+    cached_n = sum(1 for r in results if r.get("cached"))
     safe_emit({"event": "done", "exit": aggregate_code(results),
-               "key": mask(key), "models": len(ids), "picked": len(picked),
-               "rows": len(results)})
+               "key": key_mask or mask(key), "models": len(ids), "picked": len(picked),
+               "rows": len(results), "cached": cached_n,
+               "fresh": len(results) - cached_n})
 
 
 def _csp(port: int, inline_script: bool = False) -> str:
@@ -1359,31 +1687,47 @@ def _make_handler(html_dir: Path, token: str):
                 timeout = 120.0
             timeout = max(5.0, min(UI_MAX_TIMEOUT, timeout))
             pid = str(body.get("provider") or "").strip()
+            key_id = str(body.get("key_id") or "").strip()
+            force = bool(body.get("force"))
             if path == "/api/models":
                 if pid:
                     prov = load_probe_provider(pid)
                     if prov is None:
                         self._json(400, {"error": "provider not found: " + pid})
                         return
-                    pkey = prov["key"]
-                    if not pkey:
+                    keys = prov.get("keys") or []
+                    if not keys:
                         self._json(400, {"error": "provider has no key: " + pid})
                         return
+                    # key_id selects a specific enabled key; protocol "" accepts
+                    # any key. Without key_id the first enabled key is used.
+                    entry, notice = _select_provider_key(keys, key_id, "")
+                    if entry is None:
+                        self._json(400, {"error": notice or ("provider has no key: " + pid)})
+                        return
+                    pkey = entry["key"]
                     bases = []
                     for kind_key in ("openai-responses", "anthropic-messages", "gemini", "chat"):
                         b = (prov["urls"] or {}).get(kind_key)
                         if b and b not in bases:
                             bases.append(b)
-                    ids = []
+                    ids, detail = [], []
                     for b in bases:
-                        ids = list_models(b, pkey, min(timeout, 30.0))
+                        ids = list_models(b, pkey, min(timeout, 30.0), detail=detail)
                         if ids:
                             break
                     if ids:
-                        self._json(200, {"models": ids, "picks": _model_picks(ids), "source": "network"})
+                        out = {"models": ids, "picks": _model_picks(ids), "source": "network",
+                               "key_id": entry["id"], "keyMask": entry["mask"]}
                     else:
                         cached = prov["models"]
-                        self._json(200, {"models": cached, "picks": _model_picks(cached), "source": "cache"})
+                        out = {"models": cached, "picks": _model_picks(cached), "source": "cache",
+                               "key_id": entry["id"], "keyMask": entry["mask"]}
+                    if notice:
+                        out["keyNotice"] = notice
+                    if detail:
+                        out["detail"] = "；".join(detail)
+                    self._json(200, out)
                     return
                 base = str(body.get("base_url") or "").strip()
                 key = str(body.get("key") or "").strip()
@@ -1393,12 +1737,18 @@ def _make_handler(html_dir: Path, token: str):
                 if not key:
                     self._json(400, {"error": "API key is required"})
                     return
-                ids = list_models(base, key, min(timeout, 30.0))
-                self._json(200, {"models": ids, "picks": _model_picks(ids)})
+                detail = []
+                ids = list_models(base, key, min(timeout, 30.0), detail=detail)
+                out = {"models": ids, "picks": _model_picks(ids)}
+                if detail:
+                    out["detail"] = "；".join(detail)
+                self._json(200, out)
                 return
             # /api/probe — stream NDJSON chunks so rows fill in as they finish
             bases = None
             fallback_ids = None
+            per_proto_keys = None
+            key_notices = None
             protocols = body.get("protocols")
             if not isinstance(protocols, list) or not protocols:
                 protocols = ["all"]
@@ -1408,10 +1758,11 @@ def _make_handler(html_dir: Path, token: str):
                 if prov is None:
                     self._json(400, {"error": "provider not found: " + pid})
                     return
-                key = prov["key"]
-                if not key:
+                keys = prov.get("keys") or []
+                if not keys:
                     self._json(400, {"error": "provider has no key: " + pid})
                     return
+                key = prov["key"]
                 base = prov["primary"]
                 urls = prov["urls"] or {}
                 kept = []
@@ -1429,6 +1780,24 @@ def _make_handler(html_dir: Path, token: str):
                 protocols = kept
                 bases = urls
                 fallback_ids = prov["models"]
+                # Per-protocol key selection: a protocol-restricted key that
+                # does not match falls back to a matching enabled key with a
+                # keyNotice; no matching key at all -> 400 with the reason.
+                per_proto_keys = {}
+                key_notices = {}
+                for t in _expand_targets(protocols):
+                    proto = t["protocol"]
+                    if proto in per_proto_keys:
+                        continue
+                    entry, notice = _select_provider_key(keys, key_id, proto)
+                    if entry is None:
+                        self._json(400, {"error": notice or ("供应商没有适用于 %s 协议的 key" % proto)})
+                        return
+                    per_proto_keys[proto] = entry["key"]
+                    if notice:
+                        key_notices[proto] = notice
+                if not per_proto_keys:
+                    key = prov["key"]
             else:
                 base = str(body.get("base_url") or "").strip()
                 key = str(body.get("key") or "").strip()
@@ -1452,6 +1821,7 @@ def _make_handler(html_dir: Path, token: str):
                 "openai_tool": body.get("openai_tool") or "web_search",
                 "anthropic_tool": body.get("anthropic_tool") or "web_search_20260318",
             }
+            cache = load_probe_cache()
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
             self.send_header("Transfer-Encoding", "chunked")
@@ -1478,7 +1848,10 @@ def _make_handler(html_dir: Path, token: str):
                 run_probe_job(base, key, protocols, body.get("model"),
                               prompt, timeout, opts,
                               bool(body.get("strict_model")), emit,
-                              models=models, bases=bases, fallback_ids=fallback_ids)
+                              models=models, bases=bases, fallback_ids=fallback_ids,
+                              cache=cache, use_cache=True, force=force,
+                              per_proto_keys=per_proto_keys,
+                              key_notices=key_notices)
             except (BrokenPipeError, ConnectionResetError):
                 return
             except Exception as e:  # noqa: BLE001 - report, don't crash the server
@@ -1560,7 +1933,13 @@ def read_all(resp, limit):
     return buf
 
 
-def do_request(method, url, headers, payload=None, timeout=120.0):
+def do_request(method, url, headers, payload=None, timeout=120.0, retries=3):
+    """HTTP request with bounded retries for transport errors.
+
+    `retries` is the total number of attempts (default 3 for probes, which may
+    drop long SSE connections). GET /models passes retries=1 so a dead
+    candidate fails fast instead of stalling model discovery.
+    """
     data = None
     headers = dict(headers)
     headers.setdefault("User-Agent", "search-probe/1.0")
@@ -1569,9 +1948,8 @@ def do_request(method, url, headers, payload=None, timeout=120.0):
         headers.setdefault("Content-Type", "application/json")
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     last = ""
-    # Relays drop long SSE connections now and then (SSL EOF, reset). The request is
-    # read-only probing, so a transport failure is worth one more try before reporting.
-    for attempt in range(3):
+    attempts = max(1, int(retries or 1))
+    for attempt in range(attempts):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.status, r.headers.get("content-type", ""), read_all(r, MAX_BODY)
@@ -1583,7 +1961,7 @@ def do_request(method, url, headers, payload=None, timeout=120.0):
             return e.code, e.headers.get("content-type", "") if e.headers else "", raw
         except Exception as e:  # noqa: BLE001 - transport errors are part of the report
             last = str(e)
-            if attempt < 2:
+            if attempt < attempts - 1:
                 time.sleep(1.5 * (attempt + 1))
                 continue
     return 0, "", last.encode("utf-8", "replace")
@@ -1633,12 +2011,43 @@ def join(base: str, path: str) -> str:
 
 
 def models_urls(base: str):
-    b = base.rstrip("/")
+    """Candidate /models URLs for a user-entered base, deduped (max 4).
+
+    Accepts a full `https://host/v1/models`, `https://host/v1`,
+    `https://host/v1beta`, `https://host/anthropic/v1`, `https://host`, etc.
+    """
+    b = str(base or "").strip().rstrip("/")
+    if not b:
+        return []
+    cands = []
+
+    def add(u):
+        u = str(u or "").strip().rstrip("/")
+        if u and u not in cands:
+            cands.append(u)
+
     if b.endswith("/models"):
-        return [b]
-    if b.endswith("/v1") or b.endswith("/v1beta"):
-        return [b + "/models"]
-    return [b + "/v1/models", b + "/models"]
+        add(b)
+        return cands
+    if b.endswith("/v1beta"):
+        add(b + "/models")
+        add(b[: -len("/v1beta")] + "/v1/models")
+    elif b.endswith("/v1"):
+        add(b + "/models")
+        add(b[: -len("/v1")] + "/v1/models")
+        if b.endswith("/anthropic/v1"):
+            add(b[: -len("/v1")] + "/models")
+    else:
+        add(b + "/v1/models")
+        add(b + "/models")
+    # Extra fallbacks for relay-style bases (e.g. https://host/anthropic/v1 ->
+    # /v1/models at the root). Cap at 4 concrete URLs.
+    if "/anthropic/" in b and not b.endswith("/models"):
+        root = b.split("/anthropic/", 1)[0]
+        add(root + "/v1/models")
+    if not b.endswith("/models"):
+        add(b + "/models")
+    return cands[:4]
 
 
 def responses_url(base: str) -> str:
@@ -2049,30 +2458,101 @@ def probe_xai(base, key, model, prompt, timeout, tool):
 
 # ---------------------------------------------------------------- model list
 
-def list_models(base, key, timeout):
+MODELS_TIMEOUT_CAP = 8.0
+
+
+def _parse_models_body(raw: bytes, ctype: str) -> list:
+    body = parse_body(raw, ctype)
+    data = body.get("data") or body.get("models") or []
+    ids = []
+    for m in data:
+        if not isinstance(m, dict):
+            continue
+        mid = m.get("id") or m.get("name")
+        if not mid:
+            continue
+        if isinstance(mid, str) and mid.startswith("models/"):
+            mid = mid.split("/", 1)[1]
+        ids.append(mid)
+    return ids
+
+
+def list_models(base, key, timeout, detail=None):
+    """Fetch the model list from a user-entered base URL.
+
+    v20 speed-ups:
+      - candidate URLs from models_urls() are requested concurrently (<= 4);
+      - each candidate uses min(timeout, 8s) and a single attempt (retries=1,
+        no sleep) so a dead relay fails fast;
+      - headers cover Bearer, x-api-key and x-goog-api-key (some relays only
+        accept one of them).
+    When `detail` (a list) is given, one "GET <url> → HTTP <status>" line per
+    attempted candidate is appended for the UI's error message.
+    """
     headers = {
         "Authorization": f"Bearer {key}",
+        "x-api-key": key,
         "x-goog-api-key": key,
         "Accept": "application/json",
+        "User-Agent": "search-probe/1.0",
     }
-    for url in models_urls(base):
-        status, ctype, raw = do_request("GET", url, headers, None, timeout)
-        if status != 200:
-            continue
-        body = parse_body(raw, ctype)
-        data = body.get("data") or body.get("models") or []
-        ids = []
-        for m in data:
-            if not isinstance(m, dict):
+    urls = models_urls(base)
+    if not urls:
+        return []
+    try:
+        per = float(timeout or MODELS_TIMEOUT_CAP)
+    except (TypeError, ValueError):
+        per = MODELS_TIMEOUT_CAP
+    per = max(1.0, min(per, MODELS_TIMEOUT_CAP))
+
+    def fetch(idx, url):
+        status, ctype, raw, err = 0, "", b"", ""
+        try:
+            status, ctype, raw = do_request("GET", url, headers, None, per, retries=1)
+        except Exception as e:  # noqa: BLE001 - report as a candidate failure
+            err = str(e)
+        ids = _parse_models_body(raw, ctype) if status == 200 else []
+        if status != 200 and not err:
+            msg = ""
+            try:
+                msg = clean_err(raw.decode("utf-8", "replace"))
+            except Exception:  # noqa: BLE001
+                msg = ""
+            err = msg or ("" if status else "network error")
+        return idx, url, status, ids, err
+
+    outcomes = {}
+    pool = ThreadPoolExecutor(max_workers=max(1, min(4, len(urls))))
+    futs = [pool.submit(fetch, i, u) for i, u in enumerate(urls)]
+    try:
+        for fut in as_completed(futs):
+            try:
+                idx, url, status, ids, err = fut.result()
+            except Exception:  # noqa: BLE001
                 continue
-            mid = m.get("id") or m.get("name")
-            if not mid:
-                continue
-            if isinstance(mid, str) and mid.startswith("models/"):
-                mid = mid.split("/", 1)[1]
-            ids.append(mid)
-        if ids:
-            return ids
+            outcomes[idx] = (url, status, ids, err)
+            if ids:
+                for f in futs:
+                    f.cancel()
+                break
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    if detail is not None:
+        for i, u in enumerate(urls):
+            if i in outcomes:
+                url, status, ids, err = outcomes[i]
+                if ids:
+                    detail.append("GET %s → HTTP %s（%d 个模型）" % (url, status, len(ids)))
+                else:
+                    detail.append("GET %s → HTTP %s%s" % (
+                        url, status if status else "—",
+                        ("；" + short(err, 80)) if err else ""))
+            else:
+                detail.append("GET %s → 未等待（另一候选已成功）" % u)
+    for i in range(len(urls)):
+        if i in outcomes and outcomes[i][2]:
+            return outcomes[i][2]
     return []
 
 
